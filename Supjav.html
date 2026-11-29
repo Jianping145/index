@@ -1561,6 +1561,52 @@
           }
           usedUrl = got.url;
           var next = got.list || [];
+          // 类别总览：自动再拉几页标签并合并（站点每页标签很少）
+          if (isTagIndex && reset && next.length < 40) {
+            var pagesToFetch = [2, 3, 4, 5];
+            var mergeChain = Promise.resolve(next);
+            pagesToFetch.forEach(function (pg) {
+              mergeChain = mergeChain.then(function (acc) {
+                if (acc.length >= 80) return acc;
+                var moreUrls = [
+                  HOST + "/zh/tag/page/" + pg + "/",
+                  HOST + "/zh/tags/page/" + pg + "/",
+                  HOST + "/zh/tag/page/" + pg
+                ];
+                var pageChain = Promise.resolve(null);
+                moreUrls.forEach(function (mu) {
+                  pageChain = pageChain.then(function (best) {
+                    return requestText(mu).then(function (html) {
+                      var more = parseTagFolders(html);
+                      if (!best || more.length > (best.list || []).length) return { list: more, html: html };
+                      return best;
+                    }).catch(function () { return best; });
+                  });
+                });
+                return pageChain.then(function (best) {
+                  if (!best || !(best.list || []).length) return acc;
+                  var known = {};
+                  acc.forEach(function (it) { known[it.id] = true; });
+                  (best.list || []).forEach(function (it) {
+                    if (!known[it.id]) { known[it.id] = true; acc.push(it); }
+                  });
+                  return acc;
+                });
+              });
+            });
+            return mergeChain.then(function (merged) {
+              got.list = merged;
+              return got;
+            });
+          }
+          return got;
+        }).then(function (got) {
+          if (!got) {
+            var err = chain._lastError || new Error("暂时没有读到视频数据");
+            throw err;
+          }
+          usedUrl = got.url;
+          var next = got.list || [];
           if (reset) state.items = [];
           var known = {};
           state.items.forEach(function (item) { known[item.id] = true; });
@@ -2000,15 +2046,22 @@
           if (!card) return;
           state.focusKey = card.dataset.key || "";
           saveSnapshot();
-          // 类别文件夹：进入该标签列表
+          // 类别文件夹：先压历史，再进入标签列表（返回可回到类别总览）
           if (card.getAttribute("data-folder") === "1") {
-            state.cat = card.dataset.id || "";
+            var folderId = card.dataset.id || "";
+            var folderTitle = (card.querySelector(".title") && card.querySelector(".title").textContent) || folderId;
+            try {
+              history.pushState({ route: "home", cat: "tag", folder: false }, "", "#cat=tag");
+            } catch (e) {}
+            state.cat = folderId;
             state.key = "";
             $("searchInput").value = "";
             renderChips();
-            history.replaceState({ route: "home" }, "", "#home");
+            try {
+              history.pushState({ route: "home", cat: folderId, folder: true }, "", "#cat=" + encodeURIComponent(folderId));
+            } catch (e2) {}
             loadList(true);
-            toast((card.querySelector(".title") && card.querySelector(".title").textContent) || "分类");
+            toast(folderTitle + " · 列表");
             return;
           }
           openDetail(card.dataset.id, { forceSheet: true });
@@ -2061,11 +2114,44 @@
             if ($("detailSheet").classList.contains("active")) {
               event.preventDefault();
               closeDetail(false);
+            } else if (/^tag\//i.test(state.cat || "")) {
+              // 标签文件夹内按返回 → 类别总览（不退出 App）
+              event.preventDefault();
+              state.cat = "tag";
+              state.key = "";
+              $("searchInput").value = "";
+              renderChips();
+              try { history.replaceState({ route: "home", cat: "tag" }, "", "#cat=tag"); } catch (e) {}
+              loadList(true);
+              toast("类别");
             }
           }
         });
-        window.addEventListener("popstate", function () {
-          if (location.hash !== "#detail" && $("detailSheet").classList.contains("active")) closeDetail(true);
+        window.addEventListener("popstate", function (ev) {
+          if (location.hash !== "#detail" && $("detailSheet").classList.contains("active")) {
+            closeDetail(true);
+            return;
+          }
+          // 从标签文件夹返回 → 类别总览
+          var st = (ev && ev.state) || {};
+          var hash = String(location.hash || "");
+          if (st.cat === "tag" || hash === "#cat=tag" || hash === "#home") {
+            if (state.cat !== "tag") {
+              state.cat = "tag";
+              state.key = "";
+              $("searchInput").value = "";
+              renderChips();
+              loadList(true);
+              toast("类别");
+            }
+            return;
+          }
+          if (st.cat && st.cat !== state.cat) {
+            state.cat = st.cat;
+            state.key = "";
+            renderChips();
+            loadList(true);
+          }
         });
         window.addEventListener("beforeunload", saveSnapshot);
         // 从 CF 验证页返回时自动重载
