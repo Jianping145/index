@@ -1191,9 +1191,13 @@
           return urls;
         }
         if (cat === "tag") {
+          // 标签索引页多种候选（站点模板可能不同）
           add(page <= 1 ? HOST + "/zh/tag/" : HOST + "/zh/tag/page/" + page + "/");
           add(page <= 1 ? HOST + "/zh/tags/" : HOST + "/zh/tags/page/" + page + "/");
+          add(page <= 1 ? HOST + "/tag/" : HOST + "/tag/page/" + page + "/");
           add(HOST + "/zh/tag");
+          add(HOST + "/zh/?taxonomy=post_tag");
+          add(HOST + "/zh/tags");
           return urls;
         }
         var slug = String(cat).replace(/^\/+|\/+$/g, "");
@@ -1216,19 +1220,27 @@
           var path = "";
           try { path = new URL(href).pathname; } catch (e) { return; }
           if (/\/page\//i.test(path)) return;
+          path = path.replace(/\/+$/, "");
           var parts = path.split("/").filter(Boolean);
           var id = "";
-          if (parts.length >= 3 && parts[0] === "zh") id = parts[1] + "/" + parts[2];
-          else if (parts[0] === "tag" && parts[1]) id = "tag/" + parts[1];
-          else if (parts[0] === "category" && parts[1]) id = "category/" + parts[1];
+          if (parts.length >= 3 && parts[0] === "zh" && parts[1] === "tag") id = "tag/" + parts[2];
+          else if (parts.length >= 2 && parts[0] === "tag") id = "tag/" + parts[1];
+          else if (parts.length >= 3 && parts[0] === "zh") id = parts[1] + "/" + parts[2];
           if (!id || /^(tag|category|maker|cast)\/?$/i.test(id)) return;
           if (!/^tag\//i.test(id)) return;
+          if (id === "tag/" || /^tag\/page$/i.test(id)) return;
           if (seenId[id]) return;
+
           var name = cleanText(titleRaw);
-          var pure = name.replace(/\(\d+\)/g, "").replace(/\d+\s*部.*/g, "").trim() || id.split("/").pop();
-          if (!pure || pure.length > 60) return;
-          if (/^(有码|无码|素人|中文字幕|英文字幕|无码破解|热门|最新|popular|tag|类别)$/i.test(pure)) return;
+          var slug = id.split("/")[1] || "";
+          try { slug = decodeURIComponent(slug); } catch (e) {}
+          var pure = name.replace(/\(\d+\)/g, "").replace(/\d+\s*部.*/g, "").trim();
+          if (!pure) pure = slug;
+          pure = pure.replace(/^#/, "").trim();
+          if (!pure || pure.length > 80) return;
+          if (/^(有码|无码|素人|中文字幕|英文字幕|无码破解|热门|最新|popular|tag|类别|home|next|prev|more)$/i.test(pure)) return;
           if (seenName[pure.toLowerCase()]) return;
+
           var remarks = "文件夹";
           var cnt = name.match(/\((\d+)\)/) || name.match(/(\d+)\s*部/) || String(remarksRaw || "").match(/(\d+)/);
           if (cnt) remarks = cnt[1] + " 部影片";
@@ -1245,16 +1257,18 @@
           });
         }
 
+        // DOM：扫所有 /tag/ 链接
         try {
           var doc = new DOMParser().parseFromString(html, "text/html");
           var nodes = Array.prototype.slice.call(doc.querySelectorAll(
-            ".categorys .child, .tag-item, .category-item, .categorys a, .tags a, .tag-cloud a, .wp-tag-cloud a, ul.tags li, .taglist a"
+            "a[href*='/tag/'], a[href*='/zh/tag/'], .categorys .child, .tag-item, .category-item, .categorys a, .tags a, .tag-cloud a, .wp-tag-cloud a, ul.tags li a, .taglist a, .post-tags a"
           ));
           nodes.forEach(function (node) {
-            var a = node.matches && node.matches("a[href]") ? node : (node.querySelector && node.querySelector("a[href]"));
+            var a = (node.tagName && node.tagName.toLowerCase() === "a") ? node : (node.querySelector && node.querySelector("a[href]"));
             if (!a) return;
             var href = a.getAttribute("href") || "";
-            var fullText = cleanText(node.textContent || a.textContent || "");
+            if (!/\/tag\//i.test(href)) return;
+            var fullText = cleanText(a.textContent || node.textContent || "");
             var parts = fullText.split("(");
             var title = (parts[0] || "").trim() || cleanText(a.getAttribute("title") || "");
             var remarks = parts[1] ? parts[1].replace(")", "").trim() : "";
@@ -1262,15 +1276,28 @@
           });
         } catch (e) {}
 
-        if (!folders.length) {
-          var re = /<a[^>]+href=["']([^"']*\/(?:zh\/)?tag\/[^"'?#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        // 正则始终补充（DOM 只命中几个时不能停）
+        try {
+          var re = /<a[^>]+href\s*=\s*["']([^"']*\/(?:zh\/)?tag\/[^"'?#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
           var m;
           while ((m = re.exec(html)) !== null) {
             pushFolder(m[1], cleanText(m[2]), "");
-            if (folders.length >= 80) break;
+            if (folders.length >= 300) break;
           }
+        } catch (e) {}
+
+        if (folders.length < 10) {
+          try {
+            var re2 = /href\s*=\s*["']([^"']*\/(?:zh\/)?tag\/[A-Za-z0-9\-_%]+)["']/gi;
+            var m2;
+            while ((m2 = re2.exec(html)) !== null) {
+              pushFolder(m2[1], "", "");
+              if (folders.length >= 300) break;
+            }
+          } catch (e) {}
         }
-        return folders.slice(0, 80);
+
+        return folders.slice(0, 300);
       }
 
       function updateSubtitle() {
@@ -1504,23 +1531,26 @@
         if (!reset && state.nextUrl) candidates = [state.nextUrl].concat(candidates);
         var usedUrl = candidates[0] || (HOST + "/zh/");
         var chain = Promise.resolve(null);
+        var isTagIndex = state.cat === "tag" && !state.key;
         candidates.forEach(function (u) {
           chain = chain.then(function (got) {
-            if (got) return got;
+            // 类别页：若当前结果太少（<15），继续试其它候选，取最多的
+            if (got && !(isTagIndex && (got.list || []).length < 15)) return got;
             return requestText(u).then(function (html) {
-              var list = (state.cat === "tag" && !state.key)
-                ? parseTagFolders(html)
-                : parseList(html);
-              if (list.length) return { html: html, url: u, list: list };
-              // 有有效 HTML 但解析为空也记下，便于换候选
-              if (html && html.length > 500 && !isCloudflarePage(html)) {
-                return { html: html, url: u, list: list };
+              var list = isTagIndex ? parseTagFolders(html) : parseList(html);
+              var cand = null;
+              if (list.length) cand = { html: html, url: u, list: list };
+              else if (html && html.length > 500 && !isCloudflarePage(html)) {
+                cand = { html: html, url: u, list: list };
               }
-              return null;
+              if (!cand) return got;
+              if (!got) return cand;
+              // 保留结果更多的那份
+              if ((cand.list || []).length > (got.list || []).length) return cand;
+              return got;
             }).catch(function (err) {
-              // 保留最后一个错误，继续试下一个 URL
               chain._lastError = err;
-              return null;
+              return got;
             });
           });
         });
@@ -1538,7 +1568,12 @@
             if (!known[item.id]) state.items.push(item);
           });
           state.nextUrl = extractNextPage(got.html, usedUrl, state.page);
-          state.hasMore = !!state.nextUrl || next.length >= 8;
+          // 类别文件夹页：有下一页或本页结果较多才显示更多；只有几个时不要误显示
+          if (state.cat === "tag" && !state.key) {
+            state.hasMore = !!state.nextUrl;
+          } else {
+            state.hasMore = !!state.nextUrl || next.length >= 8;
+          }
           setStatus("", false);
           if (reset && !state.items.length) {
             lastFetchDebug.note = lastFetchDebug.note || "parsed-0";
