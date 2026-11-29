@@ -768,7 +768,15 @@
         "Pragma": "no-cache"
       };
       var SUPJAV_SESSION_KEY = "supjav-cloudflare-session-v1";
-      var CF_HINT = "需要先完成 Cloudflare 安全验证（点「去完成验证」）";
+      var CF_HINT = "Cloudflare 拦截：必须在「本 App 内置浏览器」完成验证，外部浏览器验证无效";
+      var lastFetchDebug = { url: "", status: 0, len: 0, via: "", note: "" };
+
+      function flagGet(key) {
+        try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
+      }
+      function flagSet(key, val) {
+        try { localStorage.setItem(key, val); } catch (e) {}
+      }
 
       function browserRequest(url, options) {
         options = options || {};
@@ -790,8 +798,9 @@
       function isCloudflarePage(html) {
         var text = String(html || "");
         if (text.length < 40) return false;
-        if (/btn-server|data-link\s*=|class=["'][^"']*post/i.test(text) && text.length > 800) return false;
-        return /cf-mitigated|Just a moment|Attention Required|cf-browser-verification|challenge-platform|cdn-cgi\/challenge|Enable JavaScript and cookies to continue/i.test(text)
+        if (/btn-server|data-link\s*=/i.test(text) && text.length > 800) return false;
+        if (/\/\d+\.html/i.test(text) && text.length > 1500 && !/Just a moment/i.test(text)) return false;
+        return /cf-mitigated|Just a moment|Attention Required|cf-browser-verification|challenge-platform|cdn-cgi\/challenge|Enable JavaScript and cookies to continue|_cf_chl_opt/i.test(text)
           || (/cloudflare/i.test(text) && /ray id|cf-ray|checking your browser/i.test(text));
       }
 
@@ -799,7 +808,7 @@
         var text = String(html || "");
         if (text.length < 300) return false;
         if (isCloudflarePage(text)) return false;
-        return /\/\d+\.html|btn-server|data-link\s*=|class=["'][^"']*post|og:image/i.test(text);
+        return /\/\d+\.html|btn-server|data-link\s*=|class=["'][^"']*post|og:image|wp-content/i.test(text);
       }
 
       function respBody(resp) {
@@ -807,49 +816,82 @@
         if (typeof resp.body === "string") return resp.body;
         if (typeof resp.data === "string") return resp.data;
         if (typeof resp.text === "string") return resp.text;
+        if (typeof resp.content === "string") return resp.content;
+        if (typeof resp.html === "string") return resp.html;
         return "";
       }
 
       function respStatus(resp) {
-        return Number(resp && (resp.status || resp.statusCode) || 0) || 0;
+        return Number(resp && (resp.status || resp.statusCode || resp.code) || 0) || 0;
       }
 
       function fishBridge() {
         return window.FishPlayerWebVideo || window.fishplayerwebviewvideo || window.fishreaderwebviewvideo || null;
       }
 
+      function callMaybePromise(fn, args) {
+        try {
+          var r = fn.apply(null, args || []);
+          return Promise.resolve(r);
+        } catch (e) {
+          return Promise.resolve(null);
+        }
+      }
+
+      function normalizeFetchResult(result) {
+        if (result == null) return { status: 0, body: "" };
+        if (typeof result === "string") {
+          if (result.charAt(0) === "{") {
+            try {
+              var j = JSON.parse(result);
+              return { status: respStatus(j) || 200, body: respBody(j) || result };
+            } catch (e) {}
+          }
+          return { status: 200, body: result };
+        }
+        return { status: respStatus(result) || 200, body: respBody(result) };
+      }
+
       function tryWebViewFetch(url, headers) {
         var hdrJson = JSON.stringify(headers || SITE_HEADERS);
+        var bridge = fishBridge();
         var candidates = [
           window.fetchCodeByWebView,
           window.fetchByWebView,
           window.webViewFetch,
+          window.getHtml,
           window.fm && window.fm.fetchCodeByWebView,
+          window.fm && window.fm.getHtml,
           window.fongmi && window.fongmi.fetchCodeByWebView,
-          fishBridge() && fishBridge().fetchCodeByWebView,
-          fishBridge() && fishBridge().httpGetTextAsync
+          window.fongmiBridge && window.fongmiBridge.fetchCodeByWebView,
+          bridge && bridge.fetchCodeByWebView,
+          bridge && bridge.httpGetTextAsync,
+          bridge && bridge.getHtml
         ].filter(function (fn) { return typeof fn === "function"; });
 
         var chain = Promise.resolve("");
         candidates.forEach(function (fn) {
           chain = chain.then(function (got) {
             if (got && isUsefulHtml(got)) return got;
-            try {
-              var r = fn.length >= 2 ? fn(url, hdrJson) : fn(url);
-              return Promise.resolve(r).then(function (result) {
-                if (typeof result === "string") return result;
-                if (result && (result.body || result.data || result.text)) {
-                  return String(result.body || result.data || result.text);
-                }
-                return "";
-              }).catch(function () { return ""; });
-            } catch (e) {
-              return "";
-            }
+            // 兼容多种签名
+            return callMaybePromise(fn, [url, hdrJson, "text"])
+              .then(function (r) { return r != null ? r : callMaybePromise(fn, [url, hdrJson]); })
+              .then(function (r) { return r != null ? r : callMaybePromise(fn, [url]); })
+              .then(function (result) {
+                var n = normalizeFetchResult(result);
+                return n.body || "";
+              })
+              .catch(function () { return ""; });
           });
         });
         return chain.then(function (text) {
-          return isUsefulHtml(text) ? text : "";
+          if (isUsefulHtml(text)) {
+            lastFetchDebug.via = "webview";
+            lastFetchDebug.len = text.length;
+            lastFetchDebug.status = 200;
+            return text;
+          }
+          return "";
         });
       }
 
@@ -865,64 +907,112 @@
           JSON.stringify(headers || SITE_HEADERS),
           SUPJAV_SESSION_KEY,
           true,
-          JSON.stringify({ transport: "browser", timeoutMs: 25000, maxBytes: 4194304, redirect: "follow" })
+          JSON.stringify({ transport: "browser", timeoutMs: 28000, maxBytes: 5242880, redirect: "follow" })
         ).then(function (raw) {
-          var result = raw;
-          if (typeof raw === "string") {
-            try { result = JSON.parse(raw); } catch (e) { return isUsefulHtml(raw) ? raw : ""; }
+          var n = normalizeFetchResult(raw);
+          if (isUsefulHtml(n.body)) {
+            lastFetchDebug.via = "session";
+            lastFetchDebug.len = n.body.length;
+            lastFetchDebug.status = n.status || 200;
+            flagSet("supjav_session_verified", "1");
+            return n.body;
           }
-          var text = respBody(result) || (typeof result === "string" ? result : "");
-          return isUsefulHtml(text) ? text : "";
+          return "";
         }).catch(function () { return ""; });
       }
 
       function nativeReq(url, headers) {
         return waitForNativeSdk(1200).then(function () {
           var s = sdk();
-          if (typeof s.req !== "function") return { ok: false, status: 0, body: "" };
-          return s.req(url, {
-            headers: headers || SITE_HEADERS,
-            timeout: 30,
-            credentials: "include"
+          var reqFns = [];
+          if (s && typeof s.req === "function") reqFns.push(function () { return s.req(url, { headers: headers || SITE_HEADERS, timeout: 30, credentials: "include" }); });
+          if (window.fm && window.fm !== s && typeof window.fm.req === "function") {
+            reqFns.push(function () { return window.fm.req(url, { headers: headers || SITE_HEADERS, timeout: 30, credentials: "include" }); });
+          }
+          if (window.fongmi && typeof window.fongmi.req === "function") {
+            reqFns.push(function () { return window.fongmi.req(url, { headers: headers || SITE_HEADERS, timeout: 30 }); });
+          }
+          if (!reqFns.length) return browserRequest(url, { headers: headers });
+
+          var chain = Promise.resolve(null);
+          reqFns.forEach(function (fn) {
+            chain = chain.then(function (got) {
+              if (got && isUsefulHtml(respBody(got))) return got;
+              return Promise.resolve(fn()).then(function (r) {
+                return r || got;
+              }).catch(function () { return got; });
+            });
           });
+          return chain.then(function (r) { return r || { ok: false, status: 0, body: "" }; });
         }).catch(function (error) {
           return { ok: false, status: 500, body: "", error: String(error && error.message || error) };
         });
       }
 
+      function markCfNeeded() {
+        flagSet("supjav_need_cf", "1");
+        flagSet("supjav_fetch_wv", "1");
+      }
+
       function requestText(url) {
         var headers = SITE_HEADERS;
-        // 1) 原生/宿主请求  2) 鱼书会话  3) WebView 取源码
-        return nativeReq(url, headers).then(function (resp) {
-          var body = respBody(resp);
-          var st = respStatus(resp);
-          if (isUsefulHtml(body)) return body;
-          if (st === 403 || st === 503 || isCloudflarePage(body)) {
-            return trySessionFetch(url, headers).then(function (sessionHtml) {
-              if (sessionHtml) return sessionHtml;
-              return tryWebViewFetch(url, headers).then(function (wvHtml) {
-                if (wvHtml) return wvHtml;
-                // 仍失败：抛出可识别的 CF 错误，供 UI 出验证按钮
-                var err = new Error(CF_HINT);
-                err.code = "CF";
-                err.status = st || 403;
-                throw err;
+        lastFetchDebug = { url: url, status: 0, len: 0, via: "", note: "" };
+        var preferSession = flagGet("supjav_session_verified") === "1" || flagGet("supjav_fetch_wv") === "1";
+
+        function finishOk(html, via) {
+          lastFetchDebug.via = via;
+          lastFetchDebug.len = html.length;
+          lastFetchDebug.status = 200;
+          lastFetchDebug.note = "ok";
+          flagSet("supjav_need_cf", "0");
+          return html;
+        }
+
+        function failCf(st, note) {
+          markCfNeeded();
+          lastFetchDebug.status = st || 403;
+          lastFetchDebug.note = note || "cf";
+          var err = new Error(CF_HINT);
+          err.code = "CF";
+          err.status = st || 403;
+          throw err;
+        }
+
+        // 已验证过：优先会话 / WebView（Cookie 在原生侧）
+        var starter = preferSession
+          ? trySessionFetch(url, headers).then(function (html) {
+              if (html) return finishOk(html, "session");
+              return tryWebViewFetch(url, headers).then(function (wv) {
+                if (wv) return finishOk(wv, "webview");
+                return null;
               });
-            });
-          }
-          if (body && body.length > 300 && !isCloudflarePage(body)) return body;
-          return trySessionFetch(url, headers).then(function (sessionHtml) {
-            if (sessionHtml) return sessionHtml;
-            return tryWebViewFetch(url, headers).then(function (wvHtml) {
-              if (wvHtml) return wvHtml;
-              if (!resp || !body) throw new Error((resp && resp.error) || ("HTTP " + (st || 500)));
-              if (isCloudflarePage(body) || st === 403) {
-                var err2 = new Error(CF_HINT);
-                err2.code = "CF";
-                err2.status = st || 403;
-                throw err2;
-              }
-              throw new Error((resp && resp.error) || ("HTTP " + (st || 500)));
+            })
+          : Promise.resolve(null);
+
+        return starter.then(function (early) {
+          if (early) return early;
+          return nativeReq(url, headers).then(function (resp) {
+            var body = respBody(resp);
+            var st = respStatus(resp);
+            lastFetchDebug.status = st;
+            lastFetchDebug.len = body.length;
+            lastFetchDebug.via = lastFetchDebug.via || "native";
+            if (isUsefulHtml(body)) return finishOk(body, "native");
+
+            return trySessionFetch(url, headers).then(function (sessionHtml) {
+              if (sessionHtml) return finishOk(sessionHtml, "session");
+              return tryWebViewFetch(url, headers).then(function (wvHtml) {
+                if (wvHtml) return finishOk(wvHtml, "webview");
+                if (st === 403 || st === 503 || isCloudflarePage(body) || !body) {
+                  failCf(st || 403, body ? "cf-page" : "empty");
+                }
+                // 非 CF 但解析不到视频结构
+                if (body && body.length > 300) {
+                  lastFetchDebug.note = "html-no-match";
+                  return body;
+                }
+                throw new Error((resp && resp.error) || ("HTTP " + (st || 500)));
+              });
             });
           });
         });
@@ -930,43 +1020,60 @@
 
       function openVerifyPage(target) {
         target = target || (HOST + "/zh/");
+        markCfNeeded();
         var bridge = fishBridge();
         if (bridge && typeof bridge.webpageVerifyAsync === "function") {
-          toast("正在打开安全验证…");
+          toast("正在打开 App 内验证页…");
           return Promise.resolve(bridge.webpageVerifyAsync(JSON.stringify({
             action: "verify",
             url: target,
             sessionKey: SUPJAV_SESSION_KEY
           }))).then(function () {
-            toast("验证完成，正在重新加载");
+            flagSet("supjav_session_verified", "1");
+            flagSet("supjav_fetch_wv", "1");
+            flagSet("supjav_need_cf", "0");
+            toast("验证成功，重新加载中");
             return loadList(true);
           }).catch(function (e) {
-            toast(e && e.message || "验证未完成");
-            try { window.open(target, "_blank"); } catch (ignore) {}
+            toast((e && e.message) || "验证未完成，请在 App 内置页完成");
           });
         }
-        toast("请在打开的页面完成验证后点「重新加载」");
+        // Fongmi / 通用：尽量用宿主打开，保持同一 Cookie 罐
+        toast("请在 App 内置页完成验证，完成后点「重新加载」");
         try {
           if (window.fm && typeof window.fm.push === "function") {
             window.fm.push(target);
+          } else if (window.fongmi && typeof window.fongmi.push === "function") {
+            window.fongmi.push(target);
+          } else if (window.fongmiBridge && typeof window.fongmiBridge.invoke === "function") {
+            window.fongmiBridge.invoke("push", target);
           } else {
-            window.open(target, "_blank", "noopener,noreferrer");
+            // 最后手段：同 WebView 跳转（会暂时离开本页）
+            window.open(target, "_blank");
           }
         } catch (e) {
-          window.location.href = target;
+          try { window.open(target, "_blank"); } catch (e2) {}
         }
         return Promise.resolve();
       }
 
       function showLoadError(message, isCf) {
         var msg = escapeHtml(message || "加载失败");
+        var dbg = lastFetchDebug || {};
+        var debugLine = '<p style="margin:10px 0 0;font-size:11px;color:var(--muted);word-break:break-all;line-height:1.45">调试: status=' +
+          escapeHtml(String(dbg.status || 0)) +
+          " len=" + escapeHtml(String(dbg.len || 0)) +
+          " via=" + escapeHtml(String(dbg.via || "-")) +
+          " note=" + escapeHtml(String(dbg.note || "-")) +
+          (dbg.url ? ("<br>" + escapeHtml(String(dbg.url).slice(0, 90))) : "") +
+          "</p>";
         var actions = isCf
           ? '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px">' +
-            '<button class="btn primary focusable" type="button" id="verifyCfBtn">去完成验证</button>' +
+            '<button class="btn primary focusable" type="button" id="verifyCfBtn">App内完成验证</button>' +
             '<button class="btn focusable" type="button" id="retryLoadBtn">重新加载</button></div>' +
-            '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.5">请在本 App 内打开的页面完成验证，不要只用外部浏览器。通过后返回再点重新加载。</p>'
+            '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.55">重要：必须在<strong>本 App 内置浏览器</strong>完成 Cloudflare 验证。用系统 Chrome/Safari 验证后的 Cookie 无法带给本页，返回后仍会 403。</p>'
           : '<div style="margin-top:14px"><button class="btn primary focusable" type="button" id="retryLoadBtn">重新加载</button></div>';
-        $("grid").innerHTML = '<div class="empty"><div>' + msg + '</div>' + actions + '</div>';
+        $("grid").innerHTML = '<div class="empty"><div>' + msg + '</div>' + actions + debugLine + '</div>';
       }
 
       function setStatus(text, loading) {
@@ -1078,25 +1185,42 @@
         var items = [];
         var seen = {};
         if (!html) return items;
+
+        function push(href, title, pic) {
+          if (!href) return;
+          var absolute = absoluteUrl(href, HOST);
+          var id = "";
+          try {
+            var path = new URL(absolute).pathname;
+            var match = path.match(/\/(?:zh\/|en\/|ja\/)?(\d+)\.html\/?$/i);
+            if (match) id = match[1];
+          } catch (e) {}
+          if (!id || seen[id]) return;
+          seen[id] = true;
+          title = cleanText(title) || id;
+          pic = absoluteUrl(String(pic || "").trim(), HOST);
+          if (/^data:/i.test(pic)) pic = "";
+          var sn = (title.match(/[A-Z]{2,12}-?\d{2,6}/i) || [])[0] || ("#" + id);
+          items.push({
+            id: id,
+            title: title.slice(0, 120) || sn,
+            sn: String(sn).toUpperCase(),
+            pic: pic,
+            remark: "Supjav",
+            url: absolute
+          });
+        }
+
         try {
           var doc = new DOMParser().parseFromString(html, "text/html");
           var anchors = Array.prototype.slice.call(doc.querySelectorAll("a[href]"));
           anchors.forEach(function (a) {
             var href = a.getAttribute("href") || "";
             if (!/(?:\/(?:zh\/|en\/|ja\/)?)?\d+\.html(?:[?#]|$)/i.test(href)) return;
-            var absolute = absoluteUrl(href, HOST);
-            var id = "";
-            try {
-              var path = new URL(absolute).pathname;
-              var match = path.match(/\/(?:zh\/|en\/|ja\/)?(\d+)\.html\/?$/i);
-              if (match) id = match[1];
-            } catch (e) {}
-            if (!id || seen[id]) return;
-            seen[id] = true;
-            var card = (a.closest && a.closest(".post, article, .video-item, .item, .thumb, .entry")) || a.parentElement || a;
+            var card = (a.closest && a.closest(".post, article, .video-item, .item, .thumb, .entry, li, .col")) || a.parentElement || a;
             var img = (a.querySelector && a.querySelector("img")) || (card.querySelector && card.querySelector("img"));
             var heading = card.querySelector && card.querySelector("h1,h2,h3,h4,.title,.entry-title,.post-title");
-            var title = cleanText(a.getAttribute("title") || (img && (img.getAttribute("alt") || img.getAttribute("title"))) || (heading && heading.textContent) || a.textContent || "");
+            var title = a.getAttribute("title") || (img && (img.getAttribute("alt") || img.getAttribute("title"))) || (heading && heading.textContent) || a.textContent || "";
             var pic = "";
             if (img) {
               pic = img.getAttribute("data-original") || img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || img.getAttribute("src") || "";
@@ -1105,20 +1229,23 @@
                 if (srcset) pic = srcset.split(",")[0].trim().split(/\s+/)[0];
               }
             }
-            pic = absoluteUrl(pic, HOST);
-            if (/^data:/i.test(pic)) pic = "";
-            var sn = (title.match(/[A-Z]{2,12}-?\d{2,6}/i) || [])[0] || ("#" + id);
-            items.push({
-              id: id,
-              title: title || sn,
-              sn: String(sn).toUpperCase(),
-              pic: pic,
-              remark: "Supjav",
-              url: absolute
-            });
+            push(href, title, pic);
           });
         } catch (e) {}
-        return items;
+
+        // 正则兜底（DOM 解析失败或结构变化）
+        if (!items.length) {
+          var re = /href=["']([^"']*\/(?:zh\/|en\/|ja\/)?\d+\.html(?:[?#][^"']*)?)["']/gi;
+          var m;
+          while ((m = re.exec(html)) !== null) {
+            var around = html.slice(Math.max(0, m.index - 1600), Math.min(html.length, m.index + 1200));
+            var title = ((around.match(/(?:title|alt)=["']([^"']{2,200})["']/i) || [])[1]) || "";
+            var pic = ((around.match(/(?:data-original|data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1]) || "";
+            push(m[1], title, pic);
+            if (items.length >= 48) break;
+          }
+        }
+        return items.slice(0, 48);
       }
 
       function extractSources(html, pageUrl) {
@@ -1215,14 +1342,19 @@
           state.hasMore = !!state.nextUrl || next.length >= 8;
           setStatus("", false);
           if (reset && !state.items.length) {
-            showLoadError("没有解析到内容，可换分类或完成验证后重试", false);
+            lastFetchDebug.note = lastFetchDebug.note || "parsed-0";
+            var stillCf = isCloudflarePage(got.html || "");
+            showLoadError(
+              stillCf ? CF_HINT : ("拿到页面但未解析到视频（" + (got.html || "").length + " 字节）"),
+              stillCf
+            );
           }
         }).catch(function (error) {
           setStatus("", false);
           var msg = error && error.message || String(error);
-          var isCf = (error && error.code === "CF") || /403|503|Cloudflare|安全验证|CF_HINT/i.test(msg);
+          var isCf = (error && error.code === "CF") || /403|503|Cloudflare|安全验证|内置浏览器/i.test(msg);
           if (reset && !state.items.length) showLoadError(msg, isCf);
-          toast("加载失败：" + msg);
+          toast(isCf ? "仍被 Cloudflare 拦截" : ("加载失败：" + msg));
         }).then(function () {
           state.busy = false;
           if (state.items.length) renderList({ focus: true });
