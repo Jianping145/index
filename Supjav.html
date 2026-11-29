@@ -663,7 +663,9 @@
         ["category/reducing-mosaic", "无码破解"],
         ["category/english-subtitles", "英文字幕"]
       ];
-      var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+      // CF 的 cf_clearance 与 UA 绑定：必须用当前 WebView 的 UA（参考 GMSpider）
+      var UA = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent :
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
       var CACHE_RULE = "supjav_webhome";
       var SNAPSHOT_KEY = "supjav_state_v1";
       var state = {
@@ -758,19 +760,31 @@
         };
       }
 
-      var SITE_HEADERS = {
-        "User-Agent": UA,
-        "Referer": HOST + "/zh/",
-        "Origin": HOST,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Cache-Control": "no-cache",
-        "Pragma": "no-cache"
-      };
+      function siteHeaders(extra) {
+        // 不强制覆盖 UA 以外的关键头；缺省让原生补 UA 更稳，这里显式用当前 WebView UA
+        var h = {
+          "User-Agent": UA,
+          "Referer": HOST + "/zh/",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+          "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
+        };
+        // 若本地缓存了 cf_clearance（脚本曾写入），显式带上（与 GMSpider 一致）
+        var clearance = "";
+        try { clearance = localStorage.getItem("cf_clearance") || ""; } catch (e) {}
+        if (clearance) {
+          h.Cookie = "cf_clearance=" + clearance;
+        }
+        if (extra) {
+          Object.keys(extra).forEach(function (k) { h[k] = extra[k]; });
+        }
+        return h;
+      }
+      var SITE_HEADERS = siteHeaders();
       var SUPJAV_SESSION_KEY = "supjav-cloudflare-session-v1";
-      var CF_HINT = "Cloudflare 拦截：请点「App内验证」，在同一 WebView 完成验证后返回再重载";
+      var CF_HINT = "Cloudflare 拦截：点「App内验证」→ 同一 WebView 完成验证 → 返回后点重新加载";
       var lastFetchDebug = { url: "", status: 0, len: 0, via: "", note: "" };
       // 蜂蜜影视 WebHome：fm.req + credentials:include 读取 WebView CookieManager
+      // 参考 GMSpider：验证必须在真实页面 WebView 完成，且请求 UA 与验证 UA 一致
 
       function flagGet(key) {
         try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
@@ -923,10 +937,12 @@
       }
 
       function nativeReq(url, headers) {
-        // 蜂蜜影视 WebHome：必须 credentials:include，才会附带 WebView CookieManager 里的 CF Cookie
+        // 蜂蜜影视：credentials:include → 自动带 WebView CookieManager 的 Cookie（含 cf_clearance）
+        // UA 必须与完成验证时的 WebView UA 一致（参考 GMSpider / CF 绑定规则）
+        var hdrs = headers || siteHeaders();
         var opts = {
           method: "GET",
-          headers: headers || SITE_HEADERS,
+          headers: hdrs,
           timeout: 35,
           credentials: "include"
         };
@@ -942,13 +958,29 @@
             return browserRequest(url, opts);
           }
           return Promise.resolve(reqFn(url, opts)).then(function (resp) {
-            // Set-Cookie 会由原生写回 CookieManager；把返回的 cookies 记一下便于调试
             var body = respBody(resp);
             var st = respStatus(resp);
             lastFetchDebug.via = "fm.req";
             lastFetchDebug.status = st;
             lastFetchDebug.len = (body || "").length;
-            if (resp && resp.cookies && resp.cookies.length) {
+            // 若响应带了 Set-Cookie / cookies，尝试缓存 cf_clearance（方便下次显式携带）
+            try {
+              var jar = resp && (resp.cookies || resp.cookie);
+              if (Array.isArray(jar)) {
+                jar.forEach(function (c) {
+                  var name = c && (c.name || c.Name);
+                  var val = c && (c.value || c.Value);
+                  if (String(name) === "cf_clearance" && val) {
+                    localStorage.setItem("cf_clearance", String(val));
+                    lastFetchDebug.note = "cf_clearance=saved";
+                  }
+                });
+              } else if (typeof jar === "string" && /cf_clearance=/i.test(jar)) {
+                var m = jar.match(/cf_clearance=([^;]+)/i);
+                if (m) localStorage.setItem("cf_clearance", decodeURIComponent(m[1]));
+              }
+            } catch (e) {}
+            if (resp && resp.cookies && resp.cookies.length && !lastFetchDebug.note) {
               lastFetchDebug.note = "cookies:" + resp.cookies.length;
             }
             return resp || { ok: false, status: st || 0, body: body || "" };
@@ -964,7 +996,7 @@
       }
 
       function requestText(url) {
-        var headers = SITE_HEADERS;
+        var headers = siteHeaders();
         lastFetchDebug = { url: url, status: 0, len: 0, via: "", note: "" };
         var preferSession = flagGet("supjav_session_verified") === "1" || flagGet("supjav_fetch_wv") === "1";
 
@@ -1031,13 +1063,11 @@
         target = target || (HOST + "/zh/");
         markCfNeeded();
         flagSet("supjav_pending_reload", "1");
-        toast("即将打开验证页：完成后按返回，再点重新加载");
+        // 对齐 GMSpider：在真实页面 WebView 里过 CF，轮询到有 .post 等内容再继续
+        toast("打开验证页：看到影片列表后按返回");
 
-        // 蜂蜜影视 WebHome：必须在「同一个 WebView」打开，Cookie 才会进 CookieManager，
-        // 之后 fm.req(..., {credentials:'include'}) 才能带上 cf_clearance。
-        // 不要用系统浏览器。
         try {
-          // 优先：仍停留在 App WebView 内跳转
+          // 同一 WebView 跳转 → CookieManager 写入 cf_clearance（与 GMSpider ShowWebview 同思路）
           window.location.href = target;
           return Promise.resolve();
         } catch (e) {
@@ -1056,8 +1086,11 @@
         var msg = escapeHtml(message || "加载失败");
         var dbg = lastFetchDebug || {};
         var hasFm = !!(window.fm && window.fm.req) || !!(window.fongmi && window.fongmi.req);
+        var hasClearance = false;
+        try { hasClearance = !!localStorage.getItem("cf_clearance"); } catch (e) {}
         var debugLine = '<p style="margin:10px 0 0;font-size:11px;color:var(--muted);word-break:break-all;line-height:1.45">调试: fm=' +
           (hasFm ? "yes" : "no") +
+          " cf=" + (hasClearance ? "yes" : "no") +
           " status=" + escapeHtml(String(dbg.status || 0)) +
           " len=" + escapeHtml(String(dbg.len || 0)) +
           " via=" + escapeHtml(String(dbg.via || "-")) +
@@ -1069,9 +1102,11 @@
             '<button class="btn primary focusable" type="button" id="verifyCfBtn">App内验证</button>' +
             '<button class="btn focusable" type="button" id="retryLoadBtn">重新加载</button></div>' +
             '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.55">' +
-            '蜂蜜影视 WebHome 说明：点「App内验证」会在<strong>当前 WebView</strong>打开 supjav。' +
-            '完成人机验证后按<strong>返回键</strong>回到本页，再点「重新加载」。' +
-            '用系统浏览器验证无效（Cookie 不互通）。</p>'
+            '参考 GMSpider 验证方式（蜂蜜影视 WebHome）：<br>' +
+            '1. 点「App内验证」在<strong>当前 WebView</strong>打开 supjav<br>' +
+            '2. 完成人机验证，直到能看到影片封面/列表<br>' +
+            '3. 按<strong>返回键</strong>回到本页，再点「重新加载」<br>' +
+            '注意：系统浏览器验证无效；请求 UA 已与 WebView 保持一致。</p>'
           : '<div style="margin-top:14px"><button class="btn primary focusable" type="button" id="retryLoadBtn">重新加载</button></div>';
         $("grid").innerHTML = '<div class="empty"><div>' + msg + '</div>' + actions + debugLine + '</div>';
       }
@@ -1181,59 +1216,97 @@
         }
       }
 
+      function formatImgUrl(url) {
+        // 对齐 GMSpider：封面图带上 cf_clearance，避免图也 403
+        var pic = absoluteUrl(String(url || "").trim(), HOST);
+        if (!pic || /^data:/i.test(pic)) return "";
+        var clearance = "";
+        try { clearance = localStorage.getItem("cf_clearance") || ""; } catch (e) {}
+        if (clearance && pic.indexOf("cf_clearance=") < 0) {
+          // 蜂蜜/FongMi 资源网关常用 @Header 语法
+          return pic + "@User-Agent=" + encodeURIComponent(UA) +
+            "@Cookie=" + encodeURIComponent("cf_clearance=" + clearance);
+        }
+        return pic;
+      }
+
       function parseList(html) {
         var items = [];
         var seen = {};
         if (!html) return items;
 
-        function push(href, title, pic) {
+        function push(href, title, pic, remarks) {
           if (!href) return;
           var absolute = absoluteUrl(href, HOST);
           var id = "";
           try {
             var path = new URL(absolute).pathname;
+            // GMSpider 用 pathname 最后一段作 slug；同时兼容纯数字 id
+            var parts = path.split("/").filter(Boolean);
+            var slug = parts.length ? parts[parts.length - 1] : "";
+            slug = String(slug).replace(/\.html$/i, "");
             var match = path.match(/\/(?:zh\/|en\/|ja\/)?(\d+)\.html\/?$/i);
-            if (match) id = match[1];
+            id = match ? match[1] : slug;
           } catch (e) {}
           if (!id || seen[id]) return;
           seen[id] = true;
           title = cleanText(title) || id;
-          pic = absoluteUrl(String(pic || "").trim(), HOST);
-          if (/^data:/i.test(pic)) pic = "";
+          pic = formatImgUrl(pic);
           var sn = (title.match(/[A-Z]{2,12}-?\d{2,6}/i) || [])[0] || ("#" + id);
           items.push({
             id: id,
             title: title.slice(0, 120) || sn,
             sn: String(sn).toUpperCase(),
             pic: pic,
-            remark: "Supjav",
+            remark: cleanText(remarks) || "Supjav",
             url: absolute
           });
         }
 
         try {
           var doc = new DOMParser().parseFromString(html, "text/html");
-          var anchors = Array.prototype.slice.call(doc.querySelectorAll("a[href]"));
-          anchors.forEach(function (a) {
-            var href = a.getAttribute("href") || "";
-            if (!/(?:\/(?:zh\/|en\/|ja\/)?)?\d+\.html(?:[?#]|$)/i.test(href)) return;
-            var card = (a.closest && a.closest(".post, article, .video-item, .item, .thumb, .entry, li, .col")) || a.parentElement || a;
-            var img = (a.querySelector && a.querySelector("img")) || (card.querySelector && card.querySelector("img"));
-            var heading = card.querySelector && card.querySelector("h1,h2,h3,h4,.title,.entry-title,.post-title");
-            var title = a.getAttribute("title") || (img && (img.getAttribute("alt") || img.getAttribute("title"))) || (heading && heading.textContent) || a.textContent || "";
-            var pic = "";
-            if (img) {
-              pic = img.getAttribute("data-original") || img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || img.getAttribute("src") || "";
-              if (!pic) {
-                var srcset = img.getAttribute("srcset") || "";
-                if (srcset) pic = srcset.split(",")[0].trim().split(/\s+/)[0];
+          // 对齐 GMSpider：优先 .post / .video-item / .card-video / .thumbnail
+          var boxes = Array.prototype.slice.call(doc.querySelectorAll(".post, .video-item, .card-video, .thumbnail"));
+          if (boxes.length) {
+            boxes.forEach(function (box) {
+              var a = box.querySelector("a.img, .img a, a[href*='.html']") || box.querySelector("a[href]");
+              if (!a) return;
+              var href = a.getAttribute("href") || "";
+              if (!href) return;
+              var img = box.querySelector("img");
+              var title = a.getAttribute("title") ||
+                cleanText((box.querySelector(".title, h3, h4") || {}).textContent) ||
+                (img && (img.getAttribute("alt") || img.getAttribute("title"))) ||
+                cleanText(a.textContent);
+              var pic = "";
+              if (img) {
+                pic = img.getAttribute("data-original") || img.getAttribute("data-src") ||
+                  img.getAttribute("data-lazy-src") || img.getAttribute("src") || "";
               }
-            }
-            push(href, title, pic);
-          });
+              var remarks = cleanText((box.querySelector(".date, .time") || {}).textContent);
+              push(href, title, pic, remarks);
+            });
+          }
+
+          if (!items.length) {
+            var anchors = Array.prototype.slice.call(doc.querySelectorAll("a[href]"));
+            anchors.forEach(function (a) {
+              var href = a.getAttribute("href") || "";
+              if (!/(?:\/(?:zh\/|en\/|ja\/)?)?\d+\.html(?:[?#]|$)/i.test(href) &&
+                  !/\/\d+(?:\.html)?(?:[?#]|$)/i.test(href)) return;
+              var card = (a.closest && a.closest(".post, article, .video-item, .item, .thumb, .entry, li, .col, .thumbnail, .card-video")) || a.parentElement || a;
+              var img = (a.querySelector && a.querySelector("img")) || (card.querySelector && card.querySelector("img"));
+              var heading = card.querySelector && card.querySelector("h1,h2,h3,h4,.title,.entry-title,.post-title");
+              var title = a.getAttribute("title") || (img && (img.getAttribute("alt") || img.getAttribute("title"))) || (heading && heading.textContent) || a.textContent || "";
+              var pic = "";
+              if (img) {
+                pic = img.getAttribute("data-original") || img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || img.getAttribute("src") || "";
+              }
+              push(href, title, pic, "");
+            });
+          }
         } catch (e) {}
 
-        // 正则兜底（DOM 解析失败或结构变化）
         if (!items.length) {
           var re = /href=["']([^"']*\/(?:zh\/|en\/|ja\/)?\d+\.html(?:[?#][^"']*)?)["']/gi;
           var m;
@@ -1241,7 +1314,7 @@
             var around = html.slice(Math.max(0, m.index - 1600), Math.min(html.length, m.index + 1200));
             var title = ((around.match(/(?:title|alt)=["']([^"']{2,200})["']/i) || [])[1]) || "";
             var pic = ((around.match(/(?:data-original|data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1]) || "";
-            push(m[1], title, pic);
+            push(m[1], title, pic, "");
             if (items.length >= 48) break;
           }
         }
