@@ -1063,23 +1063,63 @@
         target = target || (HOST + "/zh/");
         markCfNeeded();
         flagSet("supjav_pending_reload", "1");
-        // 对齐 GMSpider：在真实页面 WebView 里过 CF，轮询到有 .post 等内容再继续
-        toast("打开验证页：看到影片列表后按返回");
+        // 不要用 location.href 整页跳走——TV WebHome 经常验证完回不来
+        toast("打开验证页（本页保留）…");
 
+        var opened = false;
         try {
-          // 同一 WebView 跳转 → CookieManager 写入 cf_clearance（与 GMSpider ShowWebview 同思路）
-          window.location.href = target;
-          return Promise.resolve();
-        } catch (e) {
-          try {
-            if (window.fm && typeof window.fm.push === "function") window.fm.push(target);
-            else if (window.fongmi && typeof window.fongmi.push === "function") window.fongmi.push(target);
-            else window.open(target, "_self");
-          } catch (e2) {
-            toast("无法打开验证页");
+          if (window.fm && typeof window.fm.push === "function") {
+            window.fm.push(target);
+            opened = true;
+          } else if (window.fongmi && typeof window.fongmi.push === "function") {
+            window.fongmi.push(target);
+            opened = true;
+          } else if (window.fongmiBridge && typeof window.fongmiBridge.invoke === "function") {
+            window.fongmiBridge.invoke("push", target);
+            opened = true;
           }
+        } catch (e) {}
+
+        if (!opened) {
+          try {
+            var w = window.open(target, "_blank");
+            if (w) opened = true;
+          } catch (e2) {}
+        }
+
+        if (!opened) {
+          showVerifyOverlay(target);
+        } else {
+          showLoadError(CF_HINT, true);
+          toast("在新页面完成验证后，回到本页点「重新加载」");
         }
         return Promise.resolve();
+      }
+
+      function showVerifyOverlay(target) {
+        var old = document.getElementById("cfVerifyOverlay");
+        if (old) old.remove();
+        var wrap = document.createElement("div");
+        wrap.id = "cfVerifyOverlay";
+        wrap.setAttribute("style",
+          "position:fixed;inset:0;z-index:200;background:#0b0f14;display:flex;flex-direction:column;");
+        wrap.innerHTML =
+          '<div style="flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:10px 12px;background:#1a222c;border-bottom:1px solid rgba(255,255,255,.15)">' +
+          '<button type="button" class="btn primary focusable" id="cfOverlayClose" style="min-height:40px;padding:0 14px">关闭并重载</button>' +
+          '<div style="font-size:13px;color:#e8eef7;flex:1">下方完成验证后点「关闭并重载」（不必按系统返回）</div></div>' +
+          '<iframe id="cfVerifyFrame" src="' + escapeAttr(target) + '" style="flex:1;width:100%;border:0;background:#000" ' +
+          'referrerpolicy="no-referrer-when-downgrade" allow="fullscreen"></iframe>';
+        document.body.appendChild(wrap);
+        function close() {
+          try { wrap.remove(); } catch (e) {}
+          flagSet("supjav_pending_reload", "0");
+          loadList(true);
+        }
+        document.getElementById("cfOverlayClose").addEventListener("click", close);
+        setTimeout(function () {
+          var btn = document.getElementById("cfOverlayClose");
+          if (btn) try { btn.focus(); } catch (e) {}
+        }, 200);
       }
 
       function showLoadError(message, isCf) {
@@ -1099,14 +1139,14 @@
           "</p>";
         var actions = isCf
           ? '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px">' +
-            '<button class="btn primary focusable" type="button" id="verifyCfBtn">App内验证</button>' +
+            '<button class="btn primary focusable" type="button" id="verifyCfBtn">打开验证页</button>' +
             '<button class="btn focusable" type="button" id="retryLoadBtn">重新加载</button></div>' +
             '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.55">' +
-            '参考 GMSpider 验证方式（蜂蜜影视 WebHome）：<br>' +
-            '1. 点「App内验证」在<strong>当前 WebView</strong>打开 supjav<br>' +
-            '2. 完成人机验证，直到能看到影片封面/列表<br>' +
-            '3. 按<strong>返回键</strong>回到本页，再点「重新加载」<br>' +
-            '注意：系统浏览器验证无效；请求 UA 已与 WebView 保持一致。</p>'
+            '本页<strong>不会整页跳走</strong>（避免 TV 返回不了）。<br>' +
+            '1. 点「打开验证页」完成验证直到出现影片列表<br>' +
+            '2. 关闭验证页 / 返回到本页<br>' +
+            '3. 点「重新加载」<br>' +
+            '若无法新开页，会弹出内嵌验证层，完成后点「关闭并重载」。</p>'
           : '<div style="margin-top:14px"><button class="btn primary focusable" type="button" id="retryLoadBtn">重新加载</button></div>';
         $("grid").innerHTML = '<div class="empty"><div>' + msg + '</div>' + actions + debugLine + '</div>';
       }
