@@ -768,8 +768,9 @@
         "Pragma": "no-cache"
       };
       var SUPJAV_SESSION_KEY = "supjav-cloudflare-session-v1";
-      var CF_HINT = "Cloudflare 拦截：必须在「本 App 内置浏览器」完成验证，外部浏览器验证无效";
+      var CF_HINT = "Cloudflare 拦截：请点「App内验证」，在同一 WebView 完成验证后返回再重载";
       var lastFetchDebug = { url: "", status: 0, len: 0, via: "", note: "" };
+      // 蜂蜜影视 WebHome：fm.req + credentials:include 读取 WebView CookieManager
 
       function flagGet(key) {
         try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
@@ -922,28 +923,36 @@
       }
 
       function nativeReq(url, headers) {
-        return waitForNativeSdk(1200).then(function () {
+        // 蜂蜜影视 WebHome：必须 credentials:include，才会附带 WebView CookieManager 里的 CF Cookie
+        var opts = {
+          method: "GET",
+          headers: headers || SITE_HEADERS,
+          timeout: 35,
+          credentials: "include"
+        };
+        return waitForNativeSdk(2000).then(function () {
           var s = sdk();
-          var reqFns = [];
-          if (s && typeof s.req === "function") reqFns.push(function () { return s.req(url, { headers: headers || SITE_HEADERS, timeout: 30, credentials: "include" }); });
-          if (window.fm && window.fm !== s && typeof window.fm.req === "function") {
-            reqFns.push(function () { return window.fm.req(url, { headers: headers || SITE_HEADERS, timeout: 30, credentials: "include" }); });
-          }
-          if (window.fongmi && typeof window.fongmi.req === "function") {
-            reqFns.push(function () { return window.fongmi.req(url, { headers: headers || SITE_HEADERS, timeout: 30 }); });
-          }
-          if (!reqFns.length) return browserRequest(url, { headers: headers });
+          var reqFn = null;
+          if (window.fm && typeof window.fm.req === "function") reqFn = window.fm.req.bind(window.fm);
+          else if (window.fongmi && typeof window.fongmi.req === "function") reqFn = window.fongmi.req.bind(window.fongmi);
+          else if (s && typeof s.req === "function") reqFn = s.req.bind(s);
 
-          var chain = Promise.resolve(null);
-          reqFns.forEach(function (fn) {
-            chain = chain.then(function (got) {
-              if (got && isUsefulHtml(respBody(got))) return got;
-              return Promise.resolve(fn()).then(function (r) {
-                return r || got;
-              }).catch(function () { return got; });
-            });
+          if (!reqFn) {
+            lastFetchDebug.note = "no-fm-req";
+            return browserRequest(url, opts);
+          }
+          return Promise.resolve(reqFn(url, opts)).then(function (resp) {
+            // Set-Cookie 会由原生写回 CookieManager；把返回的 cookies 记一下便于调试
+            var body = respBody(resp);
+            var st = respStatus(resp);
+            lastFetchDebug.via = "fm.req";
+            lastFetchDebug.status = st;
+            lastFetchDebug.len = (body || "").length;
+            if (resp && resp.cookies && resp.cookies.length) {
+              lastFetchDebug.note = "cookies:" + resp.cookies.length;
+            }
+            return resp || { ok: false, status: st || 0, body: body || "" };
           });
-          return chain.then(function (r) { return r || { ok: false, status: 0, body: "" }; });
         }).catch(function (error) {
           return { ok: false, status: 500, body: "", error: String(error && error.message || error) };
         });
@@ -1021,38 +1030,24 @@
       function openVerifyPage(target) {
         target = target || (HOST + "/zh/");
         markCfNeeded();
-        var bridge = fishBridge();
-        if (bridge && typeof bridge.webpageVerifyAsync === "function") {
-          toast("正在打开 App 内验证页…");
-          return Promise.resolve(bridge.webpageVerifyAsync(JSON.stringify({
-            action: "verify",
-            url: target,
-            sessionKey: SUPJAV_SESSION_KEY
-          }))).then(function () {
-            flagSet("supjav_session_verified", "1");
-            flagSet("supjav_fetch_wv", "1");
-            flagSet("supjav_need_cf", "0");
-            toast("验证成功，重新加载中");
-            return loadList(true);
-          }).catch(function (e) {
-            toast((e && e.message) || "验证未完成，请在 App 内置页完成");
-          });
-        }
-        // Fongmi / 通用：尽量用宿主打开，保持同一 Cookie 罐
-        toast("请在 App 内置页完成验证，完成后点「重新加载」");
+        flagSet("supjav_pending_reload", "1");
+        toast("即将打开验证页：完成后按返回，再点重新加载");
+
+        // 蜂蜜影视 WebHome：必须在「同一个 WebView」打开，Cookie 才会进 CookieManager，
+        // 之后 fm.req(..., {credentials:'include'}) 才能带上 cf_clearance。
+        // 不要用系统浏览器。
         try {
-          if (window.fm && typeof window.fm.push === "function") {
-            window.fm.push(target);
-          } else if (window.fongmi && typeof window.fongmi.push === "function") {
-            window.fongmi.push(target);
-          } else if (window.fongmiBridge && typeof window.fongmiBridge.invoke === "function") {
-            window.fongmiBridge.invoke("push", target);
-          } else {
-            // 最后手段：同 WebView 跳转（会暂时离开本页）
-            window.open(target, "_blank");
-          }
+          // 优先：仍停留在 App WebView 内跳转
+          window.location.href = target;
+          return Promise.resolve();
         } catch (e) {
-          try { window.open(target, "_blank"); } catch (e2) {}
+          try {
+            if (window.fm && typeof window.fm.push === "function") window.fm.push(target);
+            else if (window.fongmi && typeof window.fongmi.push === "function") window.fongmi.push(target);
+            else window.open(target, "_self");
+          } catch (e2) {
+            toast("无法打开验证页");
+          }
         }
         return Promise.resolve();
       }
@@ -1060,8 +1055,10 @@
       function showLoadError(message, isCf) {
         var msg = escapeHtml(message || "加载失败");
         var dbg = lastFetchDebug || {};
-        var debugLine = '<p style="margin:10px 0 0;font-size:11px;color:var(--muted);word-break:break-all;line-height:1.45">调试: status=' +
-          escapeHtml(String(dbg.status || 0)) +
+        var hasFm = !!(window.fm && window.fm.req) || !!(window.fongmi && window.fongmi.req);
+        var debugLine = '<p style="margin:10px 0 0;font-size:11px;color:var(--muted);word-break:break-all;line-height:1.45">调试: fm=' +
+          (hasFm ? "yes" : "no") +
+          " status=" + escapeHtml(String(dbg.status || 0)) +
           " len=" + escapeHtml(String(dbg.len || 0)) +
           " via=" + escapeHtml(String(dbg.via || "-")) +
           " note=" + escapeHtml(String(dbg.note || "-")) +
@@ -1069,9 +1066,12 @@
           "</p>";
         var actions = isCf
           ? '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px">' +
-            '<button class="btn primary focusable" type="button" id="verifyCfBtn">App内完成验证</button>' +
+            '<button class="btn primary focusable" type="button" id="verifyCfBtn">App内验证</button>' +
             '<button class="btn focusable" type="button" id="retryLoadBtn">重新加载</button></div>' +
-            '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.55">重要：必须在<strong>本 App 内置浏览器</strong>完成 Cloudflare 验证。用系统 Chrome/Safari 验证后的 Cookie 无法带给本页，返回后仍会 403。</p>'
+            '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.55">' +
+            '蜂蜜影视 WebHome 说明：点「App内验证」会在<strong>当前 WebView</strong>打开 supjav。' +
+            '完成人机验证后按<strong>返回键</strong>回到本页，再点「重新加载」。' +
+            '用系统浏览器验证无效（Cookie 不互通）。</p>'
           : '<div style="margin-top:14px"><button class="btn primary focusable" type="button" id="retryLoadBtn">重新加载</button></div>';
         $("grid").innerHTML = '<div class="empty"><div>' + msg + '</div>' + actions + debugLine + '</div>';
       }
@@ -1823,8 +1823,20 @@
           if (location.hash !== "#detail" && $("detailSheet").classList.contains("active")) closeDetail(true);
         });
         window.addEventListener("beforeunload", saveSnapshot);
+        // 从 CF 验证页返回时自动重载
         window.addEventListener("fmresume", function () {
           restoreListFocus();
+          if (flagGet("supjav_pending_reload") === "1" || flagGet("supjav_need_cf") === "1") {
+            flagSet("supjav_pending_reload", "0");
+            toast("已返回，正在重新加载…");
+            setTimeout(function () { loadList(true); }, 400);
+          }
+        });
+        window.addEventListener("pageshow", function (ev) {
+          if (flagGet("supjav_pending_reload") === "1") {
+            flagSet("supjav_pending_reload", "0");
+            setTimeout(function () { loadList(true); }, 300);
+          }
         });
         window.addEventListener("fmsdk", function () {
           document.documentElement.classList.add("fm-native");
@@ -1835,14 +1847,30 @@
       function init() {
         renderChips();
         bindEvents();
-        waitForNativeSdk(1800).then(function (ready) {
+        // 若从验证页返回且仍在本页，优先重载
+        var pending = flagGet("supjav_pending_reload") === "1";
+        waitForNativeSdk(2200).then(function (ready) {
           state.sdkReady = ready;
           if (window.fongmiBridge || window.fm || window.fongmi) document.documentElement.classList.add("fm-native");
-          return restoreSnapshot();
-        }).then(function (restored) {
-          if (!restored) return loadList(true);
-          if (!state.items.length) return loadList(true);
-          return null;
+          if (!window.fm || typeof window.fm.req !== "function") {
+            // 仍等待一小会，部分壳注入较慢
+            return new Promise(function (resolve) {
+              setTimeout(function () {
+                state.sdkReady = !!(window.fm && window.fm.req);
+                resolve(state.sdkReady);
+              }, 800);
+            });
+          }
+          return ready;
+        }).then(function () {
+          if (pending) {
+            flagSet("supjav_pending_reload", "0");
+            return loadList(true);
+          }
+          return restoreSnapshot().then(function (restored) {
+            if (!restored || !state.items.length) return loadList(true);
+            return null;
+          });
         }).then(function () {
           if (location.hash === "#detail" && state.focusKey) {
             var id = state.focusKey.replace(/^vod-/, "");
