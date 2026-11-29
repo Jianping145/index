@@ -661,7 +661,8 @@
         ["category/amateur", "素人"],
         ["category/chinese-subtitles", "中文字幕"],
         ["category/reducing-mosaic", "无码破解"],
-        ["category/english-subtitles", "英文字幕"]
+        ["category/english-subtitles", "英文字幕"],
+        ["tag", "类别"]
       ];
       // CF 的 cf_clearance 与 UA 绑定：必须用当前 WebView 的 UA（参考 GMSpider）
       var UA = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent :
@@ -1189,11 +1190,87 @@
           add(page <= 1 ? HOST + "/zh/popular" : HOST + "/zh/popular/page/" + page);
           return urls;
         }
+        if (cat === "tag") {
+          add(page <= 1 ? HOST + "/zh/tag/" : HOST + "/zh/tag/page/" + page + "/");
+          add(page <= 1 ? HOST + "/zh/tags/" : HOST + "/zh/tags/page/" + page + "/");
+          add(HOST + "/zh/tag");
+          return urls;
+        }
         var slug = String(cat).replace(/^\/+|\/+$/g, "");
         var base = "/zh/" + slug;
         add(page <= 1 ? HOST + base + "/" : HOST + base + "/page/" + page + "/");
         add(page <= 1 ? HOST + base : HOST + base + "/page/" + page);
         return urls;
+      }
+
+      function parseTagFolders(html) {
+        var folders = [];
+        var seenId = {};
+        var seenName = {};
+        if (!html) return folders;
+
+        function pushFolder(hrefRaw, titleRaw, remarksRaw) {
+          var href = String(hrefRaw || "").trim();
+          if (!href) return;
+          href = absoluteUrl(href, HOST);
+          var path = "";
+          try { path = new URL(href).pathname; } catch (e) { return; }
+          if (/\/page\//i.test(path)) return;
+          var parts = path.split("/").filter(Boolean);
+          var id = "";
+          if (parts.length >= 3 && parts[0] === "zh") id = parts[1] + "/" + parts[2];
+          else if (parts[0] === "tag" && parts[1]) id = "tag/" + parts[1];
+          else if (parts[0] === "category" && parts[1]) id = "category/" + parts[1];
+          if (!id || /^(tag|category|maker|cast)\/?$/i.test(id)) return;
+          if (!/^tag\//i.test(id)) return;
+          if (seenId[id]) return;
+          var name = cleanText(titleRaw);
+          var pure = name.replace(/\(\d+\)/g, "").replace(/\d+\s*部.*/g, "").trim() || id.split("/").pop();
+          if (!pure || pure.length > 60) return;
+          if (/^(有码|无码|素人|中文字幕|英文字幕|无码破解|热门|最新|popular|tag|类别)$/i.test(pure)) return;
+          if (seenName[pure.toLowerCase()]) return;
+          var remarks = "文件夹";
+          var cnt = name.match(/\((\d+)\)/) || name.match(/(\d+)\s*部/) || String(remarksRaw || "").match(/(\d+)/);
+          if (cnt) remarks = cnt[1] + " 部影片";
+          seenId[id] = true;
+          seenName[pure.toLowerCase()] = true;
+          folders.push({
+            id: id,
+            title: pure,
+            sn: pure,
+            pic: "",
+            remark: remarks,
+            url: href,
+            isFolder: true
+          });
+        }
+
+        try {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var nodes = Array.prototype.slice.call(doc.querySelectorAll(
+            ".categorys .child, .tag-item, .category-item, .categorys a, .tags a, .tag-cloud a, .wp-tag-cloud a, ul.tags li, .taglist a"
+          ));
+          nodes.forEach(function (node) {
+            var a = node.matches && node.matches("a[href]") ? node : (node.querySelector && node.querySelector("a[href]"));
+            if (!a) return;
+            var href = a.getAttribute("href") || "";
+            var fullText = cleanText(node.textContent || a.textContent || "");
+            var parts = fullText.split("(");
+            var title = (parts[0] || "").trim() || cleanText(a.getAttribute("title") || "");
+            var remarks = parts[1] ? parts[1].replace(")", "").trim() : "";
+            pushFolder(href, title, remarks);
+          });
+        } catch (e) {}
+
+        if (!folders.length) {
+          var re = /<a[^>]+href=["']([^"']*\/(?:zh\/)?tag\/[^"'?#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+          var m;
+          while ((m = re.exec(html)) !== null) {
+            pushFolder(m[1], cleanText(m[2]), "");
+            if (folders.length >= 80) break;
+          }
+        }
+        return folders.slice(0, 80);
       }
 
       function updateSubtitle() {
@@ -1219,11 +1296,18 @@
       }
 
       function renderCard(item) {
-        var poster = item.pic ? '<img src="' + escapeAttr(item.pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fallback\');this.remove();">' : "";
-        var fallback = poster ? "" : '<span>' + escapeHtml(item.sn || item.id) + '</span>';
-        return '<button class="card focusable" type="button" data-id="' + escapeAttr(item.id) + '" data-key="vod-' + escapeAttr(item.id) + '">' +
-          '<div class="thumb' + (poster ? "" : " fallback") + '" style="background:' + posterGradient(item.id) + '">' + poster + fallback + '<div class="badge">' + escapeHtml(item.sn || ("#" + item.id)) + '</div></div>' +
-          '<div class="card-body"><div class="title">' + escapeHtml(item.title || item.sn || item.id) + '</div><div class="meta">' + escapeHtml(item.remark || "Supjav") + '</div></div>' +
+        var isFolder = !!item.isFolder;
+        var poster = !isFolder && item.pic
+          ? '<img src="' + escapeAttr(item.pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fallback\');this.remove();">'
+          : "";
+        var fallback = poster ? "" : '<span>' + escapeHtml(isFolder ? "📁" : (item.sn || item.id)) + '</span>';
+        var badge = isFolder ? (item.remark || "文件夹") : (item.sn || ("#" + item.id));
+        return '<button class="card focusable" type="button" data-id="' + escapeAttr(item.id) + '" data-key="vod-' + escapeAttr(item.id) + '"' +
+          (isFolder ? ' data-folder="1"' : "") + '>' +
+          '<div class="thumb' + (poster ? "" : " fallback") + '" style="background:' + posterGradient(item.id) + '">' + poster + fallback +
+          '<div class="badge">' + escapeHtml(badge) + '</div></div>' +
+          '<div class="card-body"><div class="title">' + escapeHtml(item.title || item.sn || item.id) + '</div>' +
+          '<div class="meta">' + escapeHtml(item.remark || (isFolder ? "文件夹" : "Supjav")) + '</div></div>' +
           '</button>';
       }
 
@@ -1424,7 +1508,9 @@
           chain = chain.then(function (got) {
             if (got) return got;
             return requestText(u).then(function (html) {
-              var list = parseList(html);
+              var list = (state.cat === "tag" && !state.key)
+                ? parseTagFolders(html)
+                : parseList(html);
               if (list.length) return { html: html, url: u, list: list };
               // 有有效 HTML 但解析为空也记下，便于换候选
               if (html && html.length > 500 && !isCloudflarePage(html)) {
@@ -1879,6 +1965,17 @@
           if (!card) return;
           state.focusKey = card.dataset.key || "";
           saveSnapshot();
+          // 类别文件夹：进入该标签列表
+          if (card.getAttribute("data-folder") === "1") {
+            state.cat = card.dataset.id || "";
+            state.key = "";
+            $("searchInput").value = "";
+            renderChips();
+            history.replaceState({ route: "home" }, "", "#home");
+            loadList(true);
+            toast((card.querySelector(".title") && card.querySelector(".title").textContent) || "分类");
+            return;
+          }
           openDetail(card.dataset.id, { forceSheet: true });
         });
         $("moreBtn").addEventListener("click", loadMore);
