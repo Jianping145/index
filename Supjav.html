@@ -1813,76 +1813,206 @@
         return /\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(String(url || ""));
       }
 
+      function isPlayerHost(url) {
+        try {
+          var h = new URL(url).hostname;
+          return /streamtape|tapecontent|voe\.sx|voeunblock|voeunbl0ck|turbovid|emturbovid|turboviplay|97bf1|cloudwindow|supremejav|dood|lulustream|vidmoly/i.test(h);
+        } catch (e) { return false; }
+      }
+
+      // data-link 原文；gateway 的 c= 需要反转（对齐完整版 / GMSpider）
+      function supremejavTokenFromValue(value) {
+        var token = String(value || "").trim();
+        if (/^supjav:\/\/token\//i.test(token)) {
+          try { token = decodeURIComponent(token.slice("supjav://token/".length)); } catch (e) { token = ""; }
+          return token;
+        }
+        try {
+          var parsed = new URL(token);
+          if (/supremejav\.com$/i.test(parsed.hostname) && parsed.pathname.indexOf("supjav.php") >= 0) {
+            return String(parsed.searchParams.get("c") || "").split("").reverse().join("");
+          }
+        } catch (e) {}
+        return token;
+      }
+
       function resolveTokenGateways(rawToken) {
-        var raw = String(rawToken || "");
-        var reversed = raw.split("").reverse().join("");
-        var hosts = ["lk1.supremejav.com", "lk2.supremejav.com", "lk3.supremejav.com", "lk4.supremejav.com"];
-        var out = [];
-        [reversed, raw].forEach(function (token) {
-          if (!token) return;
-          hosts.forEach(function (host) {
-            var u = "https://" + host + "/supjav.php?c=" + encodeURIComponent(token);
-            if (out.indexOf(u) < 0) out.push(u);
-          });
-        });
-        return out;
+        var reversed = String(rawToken || "").split("").reverse().join("");
+        var q = encodeURIComponent(reversed);
+        var q2 = encodeURIComponent(String(rawToken || ""));
+        return [
+          "https://lk1.supremejav.com/supjav.php?c=" + q,
+          "https://lk2.supremejav.com/supjav.php?c=" + q,
+          "https://lk3.supremejav.com/supjav.php?c=" + q,
+          "https://supremejav.com/supjav.php?c=" + q,
+          "https://lk1.supremejav.com/supjav.php?c=" + q2,
+          "https://lk2.supremejav.com/supjav.php?c=" + q2
+        ];
+      }
+
+      function extractMediaFromSupremejavHtml(html) {
+        var text = String(html || "");
+        if (!text) return "";
+        var m = text.match(/urlPlay\s*[=:]\s*["']?(https?:\/\/[^"'\s<>]+?\.m3u8[^"'\s<>]*)/i);
+        if (m) return m[1].replace(/&amp;/g, "&");
+        m = text.match(/["']file["']\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+        if (m) return m[1].replace(/&amp;/g, "&");
+        m = text.match(/data-hash=["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+        if (m) return m[1].replace(/&amp;/g, "&");
+        m = text.match(/https?:\/\/[^"'\s<>]+?\/stream\/[^"'\s<>]*master\.m3u8[^"'\s<>]*/i);
+        if (m) return m[0].replace(/&amp;/g, "&");
+        m = text.match(/https?:\/\/[^"'\s<>]+?\.(?:m3u8|mp4)(?:\?[^"'\s<>]*)?/i);
+        if (m && !/google|gstatic|analytics|facebook/i.test(m[0])) return m[0].replace(/&amp;/g, "&");
+        return "";
       }
 
       function extractPlayableFromHtml(html) {
         var text = String(html || "");
         var found = [];
+        var seen = {};
+        function push(u) {
+          u = String(u || "").replace(/&amp;/g, "&").replace(/\\\//g, "/").replace(/[),;]+$/g, "").trim();
+          if (!u || seen[u]) return;
+          seen[u] = true;
+          found.push(u);
+        }
+        var direct = extractMediaFromSupremejavHtml(text);
+        if (direct) push(direct);
         var re = /https?:\/\/[^\s"'<>\]\}]+/gi;
         var m;
         while ((m = re.exec(text)) !== null) {
           var media = String(m[0] || "").replace(/&amp;/g, "&").replace(/\\\//g, "/").replace(/[),;]+$/g, "");
-          if (/\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(media) && !/google|gstatic|analytics/i.test(media)) {
-            found.push(media);
-          }
+          if (/\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(media) && !/google|gstatic|analytics/i.test(media)) push(media);
         }
-        var iframe = text.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-        if (iframe && iframe[1]) found.push(absoluteUrl(iframe[1], HOST));
+        var iframeRe = /<iframe[^>]+src=["']([^"']+)["']/gi;
+        while ((m = iframeRe.exec(text)) !== null) {
+          var src = absoluteUrl(m[1], HOST);
+          if (src && (isPlayerHost(src) || isDirectMedia(src))) push(src);
+        }
         return found;
       }
 
       function resolvePlayUrl(source) {
         if (!source || !source.url) return Promise.reject(new Error("没有播放地址"));
-        var url = String(source.url);
-        if (isDirectMedia(url) || /^https?:\/\//i.test(url) && !/^supjav:/i.test(url) && !/supjav\.php/i.test(url)) {
-          if (isDirectMedia(url)) return Promise.resolve(url);
+        var url = String(source.url).trim();
+
+        if (isDirectMedia(url)) {
+          return Promise.resolve({ url: url, headers: { Referer: HOST + "/", "User-Agent": UA }, parse: 0 });
         }
+        if (/^https?:\/\//i.test(url) && isPlayerHost(url) && !/supjav\.php/i.test(url)) {
+          return Promise.resolve({ url: url, headers: { Referer: HOST + "/", "User-Agent": UA }, parse: 1 });
+        }
+
         var token = "";
-        if (/^supjav:\/\/token\//i.test(url)) {
-          try { token = decodeURIComponent(url.slice("supjav://token/".length)); } catch (e) { token = ""; }
-        } else if (/supremejav\.com\/supjav\.php/i.test(url)) {
-          try {
-            var c = new URL(url).searchParams.get("c") || "";
-            token = c.split("").reverse().join("");
-          } catch (e2) { token = ""; }
+        if (/^supjav:\/\/token\//i.test(url) || /supremejav\.com\/supjav\.php/i.test(url)) {
+          token = supremejavTokenFromValue(url);
         }
-        if (!token && /^https?:\/\//i.test(url)) {
+
+        if (!token && /^https?:\/\//i.test(url) && !/^supjav:/i.test(url)) {
           return requestText(url).then(function (html) {
             var list = extractPlayableFromHtml(html);
-            if (list.length) return list[0];
-            throw new Error("未能解析出媒体地址");
+            if (list.length) {
+              return {
+                url: list[0],
+                headers: { Referer: url, "User-Agent": UA },
+                parse: isDirectMedia(list[0]) ? 0 : 1
+              };
+            }
+            return { url: url, headers: { Referer: HOST + "/", "User-Agent": UA }, parse: 1 };
           });
         }
+
         if (!token) return Promise.reject(new Error("线路 token 无效"));
+
         var gateways = resolveTokenGateways(token);
         var chain = Promise.resolve(null);
         gateways.forEach(function (g) {
           chain = chain.then(function (got) {
             if (got) return got;
-            return requestText(g).then(function (html) {
-              var list = extractPlayableFromHtml(html);
-              if (list.length) return list[0];
-              if (/^https?:\/\//i.test(html.trim().slice(0, 12))) return html.trim().split(/\s/)[0];
+            return nativeReq(g, siteHeaders({ Referer: HOST + "/", Origin: HOST })).then(function (resp) {
+              var st = respStatus(resp);
+              var body = respBody(resp);
+              var hdrs = (resp && resp.headers) || {};
+              var loc = hdrs.location || hdrs.Location || "";
+              if ([301, 302, 303, 307, 308].indexOf(st) >= 0 && loc) {
+                var next = absoluteUrl(loc, g);
+                return {
+                  url: next,
+                  headers: { Referer: g, "User-Agent": UA },
+                  parse: isDirectMedia(next) ? 0 : 1
+                };
+              }
+              if (st === 403 || st === 503) return null;
+              var list = extractPlayableFromHtml(body);
+              if (list.length) {
+                return {
+                  url: list[0],
+                  headers: { Referer: (resp && resp.url) || g, "User-Agent": UA },
+                  parse: isDirectMedia(list[0]) ? 0 : 1
+                };
+              }
+              var ifr = body.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+              if (ifr && ifr[1]) {
+                return {
+                  url: absoluteUrl(ifr[1], g),
+                  headers: { Referer: g, "User-Agent": UA },
+                  parse: 1
+                };
+              }
+              if (body && body.length > 80) {
+                return { url: g, headers: { Referer: HOST + "/", "User-Agent": UA }, parse: 1 };
+              }
               return null;
             }).catch(function () { return null; });
           });
         });
-        return chain.then(function (playUrl) {
-          if (!playUrl) throw new Error("线路解析失败");
-          return playUrl;
+
+        return chain.then(function (result) {
+          if (result && result.url) return result;
+          return {
+            url: gateways[0],
+            headers: { Referer: HOST + "/", "User-Agent": UA },
+            parse: 1
+          };
+        });
+      }
+
+      function nativePlay(playUrl, title, headers, parseFlag) {
+        return waitForNativeSdk(1500).then(function () {
+          var payload = {
+            url: playUrl,
+            title: title || "Supjav",
+            header: headers || {},
+            headers: headers || {},
+            parse: parseFlag ? 1 : 0,
+            jx: 0
+          };
+          try {
+            if (window.fm && typeof window.fm.play === "function") {
+              return Promise.resolve(window.fm.play(payload)).catch(function () {
+                return window.fm.play(playUrl, title);
+              });
+            }
+          } catch (e) {}
+          try {
+            if (window.fongmi && typeof window.fongmi.play === "function") {
+              return Promise.resolve(window.fongmi.play(payload)).catch(function () {
+                return window.fongmi.play(playUrl, title);
+              });
+            }
+          } catch (e2) {}
+          var s = sdk();
+          if (s && typeof s.play === "function") {
+            try {
+              return Promise.resolve(s.play(payload)).catch(function () {
+                return s.play(playUrl, title);
+              });
+            } catch (e3) {
+              return s.play(playUrl, title);
+            }
+          }
+          window.open(playUrl, "_blank");
+          return Promise.resolve({});
         });
       }
 
@@ -1894,11 +2024,14 @@
           return;
         }
         toast("正在解析 " + (source.name || "线路") + "…");
-        resolvePlayUrl(source).then(function (playUrl) {
+        resolvePlayUrl(source).then(function (resolved) {
+          var playUrl = typeof resolved === "string" ? resolved : (resolved && resolved.url);
+          if (!playUrl) throw new Error("未能解析出播放地址");
+          var headers = (resolved && resolved.headers) || { Referer: HOST + "/", "User-Agent": UA };
+          var parseFlag = !!(resolved && resolved.parse);
           var title = detail.title || (detail.item && detail.item.title) || "Supjav";
-          return waitForNativeSdk(1500).then(function () {
-            return sdk().play(playUrl, title);
-          });
+          toast(parseFlag ? "嗅探播放中…" : "已解析，启动播放…");
+          return nativePlay(playUrl, title, headers, parseFlag);
         }).then(function () {
           toast("已交给播放器");
           saveSnapshot();
