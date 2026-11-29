@@ -1,0 +1,1729 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101419">
+  <title>Supjav</title>
+  <script>
+    window.WEBHOME_PAGE_OPENED_AT = Date.now();
+    if (window.fongmiBridge || window.fm || window.fongmi) document.documentElement.classList.add("fm-native");
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel-rgb: 76, 88, 98;
+      --panel: rgba(var(--panel-rgb), .58);
+      --panel-soft: rgba(var(--panel-rgb), .44);
+      --panel-strong: rgba(var(--panel-rgb), .82);
+      --control: rgba(34, 43, 51, .42);
+      --control-active: rgba(48, 61, 70, .58);
+      --text: #f4f7fb;
+      --muted: rgba(226, 234, 242, .72);
+      --line: rgba(255, 255, 255, .2);
+      --line-strong: rgba(255, 255, 255, .34);
+      --focus-line: rgba(168, 218, 255, .72);
+      --focus-line-soft: rgba(168, 218, 255, .42);
+      --focus-glow: rgba(96, 165, 250, .24);
+      --danger: #f09d9d;
+      --radius: 8px;
+      --fm-web-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      min-height: var(--fm-web-height);
+      background: transparent;
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    html:not(.fm-native),
+    html:not(.fm-native) body {
+      background-color: #303840;
+      background-image:
+        linear-gradient(45deg, rgba(255, 255, 255, .07) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(255, 255, 255, .07) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, .07) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, .07) 75%);
+      background-position: 0 0, 0 16px, 16px -16px, -16px 0;
+      background-size: 32px 32px;
+    }
+
+    body {
+      letter-spacing: 0;
+      overscroll-behavior-x: none;
+    }
+
+    body.detail-active .app {
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    button, input {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      border: 0;
+      margin: 0;
+      padding: 0;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      cursor: pointer;
+      text-align: inherit;
+      touch-action: manipulation;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+      background: rgba(0, 0, 0, .12);
+    }
+
+    .app {
+      min-height: var(--fm-web-height);
+      padding: max(12px, env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom));
+      background: transparent;
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: center;
+      min-height: 42px;
+      margin-bottom: 10px;
+      padding: 0;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 17px;
+      line-height: 1.15;
+      font-weight: 880;
+      letter-spacing: 0;
+    }
+
+    .sub {
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon {
+      width: 19px;
+      height: 19px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .icon-btn,
+    .btn,
+    .chip,
+    .field {
+      border-radius: var(--radius);
+      background: var(--control);
+      border: 1px solid var(--line);
+      color: var(--text);
+      backdrop-filter: blur(12px) saturate(1.05);
+    }
+
+    .icon-btn {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      transition: background .16s ease, border-color .16s ease, transform .16s ease;
+    }
+
+    .icon-btn.is-active {
+      background: var(--control-active);
+      border-color: var(--line-strong);
+    }
+
+    .btn {
+      min-height: 42px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 0 14px;
+      font-size: 14px;
+      font-weight: 760;
+      text-decoration: none;
+    }
+
+    .btn.primary {
+      background: var(--control-active);
+      border-color: var(--line-strong);
+    }
+
+    .search {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      min-width: 0;
+      margin: 0;
+      position: relative;
+      z-index: 20;
+    }
+
+    .search.hidden { display: none; }
+
+    .field {
+      width: 100%;
+      min-width: 0;
+      min-height: 42px;
+      padding: 0 12px;
+      outline: none;
+      font-size: 14px;
+      background: var(--control);
+    }
+
+    .search .icon-btn {
+      width: 42px;
+      height: 42px;
+      background: var(--control-active);
+      border-color: var(--line-strong);
+    }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 2px 0 5px;
+      scrollbar-width: none;
+    }
+
+    .chips::-webkit-scrollbar { display: none; }
+
+    .chip {
+      flex: 0 0 auto;
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 14px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 760;
+      white-space: nowrap;
+    }
+
+    .chip.active {
+      background: var(--control-active);
+      border-color: var(--line-strong);
+      color: var(--text);
+    }
+
+    .status {
+      min-height: 38px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius);
+      background: var(--panel-soft);
+      border: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status.show { display: flex; }
+
+    .spinner {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,.16);
+      border-top-color: rgba(255,255,255,.76);
+      animation: spin .85s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+      min-height: 180px;
+    }
+
+    .card {
+      min-width: 0;
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--panel-soft);
+      border: 1px solid var(--line);
+      color: var(--text);
+      text-align: left;
+    }
+
+    .thumb {
+      position: relative;
+      aspect-ratio: 2 / 3;
+      overflow: hidden;
+      background: rgba(20, 24, 28, .5);
+    }
+
+    .thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .thumb.fallback {
+      display: grid;
+      place-items: center;
+      padding: 8px;
+      text-align: center;
+    }
+
+    .thumb.fallback span {
+      color: rgba(255,255,255,.28);
+      font-size: 20px;
+      font-weight: 900;
+      line-height: 1.1;
+      word-break: break-word;
+    }
+
+    .badge {
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      max-width: calc(100% - 12px);
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: rgba(0,0,0,.52);
+      border: 1px solid rgba(255,255,255,.16);
+      font-size: 11px;
+      font-weight: 820;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .card-body {
+      min-height: 50px;
+      padding: 7px;
+      background: var(--panel);
+    }
+
+    .title {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      font-size: 12px;
+      font-weight: 760;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    .meta {
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .empty {
+      grid-column: 1 / -1;
+      min-height: 120px;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      border-radius: var(--radius);
+      border: 1px dashed rgba(255, 255, 255, .22);
+      background: var(--panel-soft);
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .more {
+      width: 100%;
+      margin-top: 12px;
+      display: none;
+    }
+
+    .more.show { display: inline-flex; }
+
+    .sheet {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      background: transparent;
+      padding: max(12px, env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom));
+      overflow: auto;
+    }
+
+    .sheet.active {
+      display: block;
+    }
+
+    .detail {
+      min-height: calc(var(--fm-web-height) - 30px);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 14px;
+    }
+
+    .detail-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .detail-head .brand {
+      min-height: 42px;
+    }
+
+    .detail-card {
+      display: grid;
+      grid-template-columns: 112px minmax(0, 1fr);
+      gap: 14px;
+      align-content: start;
+      padding: 12px;
+      border-radius: var(--radius);
+      background: var(--panel-soft);
+      border: 1px solid var(--line);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .detail-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(135deg, rgba(255,255,255,.08), transparent 42%),
+        linear-gradient(180deg, rgba(0,0,0,.04), rgba(0,0,0,.18));
+      pointer-events: none;
+    }
+
+    .detail-card > * {
+      position: relative;
+    }
+
+    .poster {
+      width: 112px;
+      aspect-ratio: 2 / 3;
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: rgba(0,0,0,.2);
+      border: 1px solid rgba(255,255,255,.12);
+      box-shadow: 0 14px 34px rgba(0,0,0,.26);
+    }
+
+    .poster img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .detail-title {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.22;
+      font-weight: 880;
+      word-break: break-word;
+    }
+
+    .detail-summary {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .detail-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 9px;
+    }
+
+    .detail-tag {
+      min-height: 26px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.14);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 720;
+    }
+
+    .detail-extra {
+      grid-column: 1 / -1;
+      display: grid;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    .detail-section {
+      padding: 11px;
+      border-radius: var(--radius);
+      background: rgba(18, 24, 30, .24);
+      border: 1px solid rgba(255,255,255,.12);
+    }
+
+    .detail-section-title {
+      margin-bottom: 7px;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 820;
+    }
+
+    .detail-section-text {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+      word-break: break-word;
+    }
+
+    .detail-section-text p {
+      margin: 0;
+    }
+
+    .detail-section-text p + p {
+      margin-top: 7px;
+    }
+
+    .line-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .line-chip {
+      min-height: 34px;
+      display: inline-flex;
+      align-items: center;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.14);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 720;
+    }
+
+    .line-chip.active {
+      background: var(--control-active);
+      border-color: var(--line-strong);
+      color: var(--text);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: auto;
+      padding-top: 12px;
+    }
+
+    .actions .btn.primary {
+      min-width: 112px;
+      background: rgba(245, 249, 252, .2);
+      border-color: var(--line-strong);
+    }
+
+    .toast {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(14px + env(safe-area-inset-bottom));
+      z-index: 80;
+      display: none;
+      min-height: 42px;
+      align-items: center;
+      padding: 10px 12px;
+      border-radius: var(--radius);
+      background: var(--panel-strong);
+      border: 1px solid var(--line);
+      color: var(--text);
+      font-size: 13px;
+      box-shadow: 0 14px 34px rgba(0,0,0,.3);
+    }
+
+    .toast.show { display: flex; }
+
+    .focusable:focus,
+    button:focus,
+    input:focus {
+      outline: none;
+      border-color: var(--focus-line);
+      box-shadow: 0 0 0 1px var(--focus-line-soft), 0 10px 24px rgba(0,0,0,.24), 0 0 18px var(--focus-glow);
+    }
+
+    .card:focus {
+      transform: translateY(-1px);
+    }
+
+    @media (min-width: 560px) {
+      .app, .sheet {
+        padding-left: 18px;
+        padding-right: 18px;
+      }
+      .grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+    }
+
+    @media (min-width: 900px) {
+      .grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+      .detail-card {
+        grid-template-columns: 170px minmax(0, 1fr);
+        gap: 18px;
+        padding: 16px;
+      }
+      .poster {
+        width: 170px;
+      }
+      .detail-title {
+        font-size: 24px;
+      }
+      .detail-extra {
+        grid-column: 2;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app" id="app">
+    <header class="topbar">
+      <form class="search" id="searchForm" autocomplete="off">
+        <input class="field focusable" id="searchInput" type="search" placeholder="番号 / 演员 / 关键词" readonly>
+        <button class="icon-btn focusable" type="submit" aria-label="搜索" title="搜索">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+      </form>
+    </header>
+
+    <nav class="chips" id="chips" aria-label="分类"></nav>
+    <div class="status" id="status"><span class="spinner"></span><span id="statusText">加载中</span></div>
+    <section class="grid" id="grid" aria-live="polite"></section>
+    <button class="btn more focusable" id="moreBtn" type="button">加载更多</button>
+  </main>
+
+  <section class="sheet" id="detailSheet" aria-hidden="true">
+    <div class="detail">
+      <div class="detail-head">
+        <button class="icon-btn focusable" id="closeDetailBtn" type="button" aria-label="返回" title="返回">
+          <svg class="icon" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div class="brand">
+          <div>
+            <h1>详情</h1>
+            <div class="sub" id="detailSub">Supjav</div>
+          </div>
+        </div>
+      </div>
+      <div id="detailBody"></div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var HOST = "https://supjav.com";
+      var CATS = [
+        ["", "最新"],
+        ["popular", "热门"],
+        ["category/censored-jav", "有码"],
+        ["category/uncensored-jav", "无码"],
+        ["category/amateur", "素人"],
+        ["category/chinese-subtitles", "中文字幕"],
+        ["category/reducing-mosaic", "无码破解"],
+        ["category/english-subtitles", "英文字幕"]
+      ];
+      var UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+      var CACHE_RULE = "supjav_webhome";
+      var SNAPSHOT_KEY = "supjav_state_v1";
+      var state = {
+        cat: "",
+        key: "",
+        page: 1,
+        items: [],
+        busy: false,
+        hasMore: false,
+        nextUrl: "",
+        detail: null,
+        playLine: 0,
+        focusKey: "",
+        scrollY: 0,
+        sdkReady: false
+      };
+      var nativeSdkWait = null;
+      var toastTimer = 0;
+
+      function $(id) { return document.getElementById(id); }
+
+      function escapeHtml(value) {
+        return String(value == null ? "" : value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function escapeAttr(value) {
+        return escapeHtml(value).replace(/`/g, "&#96;");
+      }
+
+      function cleanText(text) {
+        return String(text || "")
+          .replace(/<[^>]*>/g, " ")
+          .replace(/&amp;/g, "&")
+          .replace(/&#8217;|&#x27;/gi, "'")
+          .replace(/&quot;/g, '"')
+          .replace(/&#(\d+);/g, function (_, n) { return String.fromCharCode(Number(n)); })
+          .replace(/\s+/g, " ")
+          .trim();
+      }
+
+      function absoluteUrl(url, base) {
+        var text = String(url || "").trim();
+        if (!text) return "";
+        if (/^\/\//.test(text)) return "https:" + text;
+        if (/^https?:\/\//i.test(text)) return text;
+        var root = String(base || HOST).replace(/\/+$/, "");
+        if (text.charAt(0) === "/") return root + text;
+        return root + "/" + text.replace(/^\.?\//, "");
+      }
+
+      function waitForNativeSdk(timeout) {
+        if (window.fm || !window.fongmiBridge) return Promise.resolve(!!window.fm);
+        if (nativeSdkWait) return nativeSdkWait;
+        nativeSdkWait = new Promise(function (resolve) {
+          var done = false;
+          function finish() {
+            if (done) return;
+            done = true;
+            window.removeEventListener("fmsdk", finish);
+            nativeSdkWait = null;
+            resolve(!!window.fm);
+          }
+          window.addEventListener("fmsdk", finish);
+          setTimeout(finish, timeout == null ? 1800 : timeout);
+        });
+        return nativeSdkWait;
+      }
+
+      function sdk() {
+        if (window.fm) return window.fm;
+        return {
+          req: browserRequest,
+          play: function (url, title) {
+            window.open(url, "_blank", "noopener,noreferrer");
+            return Promise.resolve({});
+          },
+          search: function (keyword) {
+            toast("原生搜索：" + keyword);
+            return Promise.resolve({});
+          },
+          cache: {
+            get: function (key) { return Promise.resolve(localStorage.getItem("fm_" + key) || ""); },
+            set: function (key, value) { localStorage.setItem("fm_" + key, value); return Promise.resolve({}); },
+            del: function (key) { localStorage.removeItem("fm_" + key); return Promise.resolve({}); }
+          },
+          back: function () { history.back(); return Promise.resolve({}); }
+        };
+      }
+
+      var SITE_HEADERS = {
+        "User-Agent": UA,
+        "Referer": HOST + "/zh/",
+        "Origin": HOST,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Cache-Control": "no-cache",
+        "Pragma": "no-cache"
+      };
+      var SUPJAV_SESSION_KEY = "supjav-cloudflare-session-v1";
+      var CF_HINT = "需要先完成 Cloudflare 安全验证（点「去完成验证」）";
+
+      function browserRequest(url, options) {
+        options = options || {};
+        return fetch(url, {
+          method: options.method || "GET",
+          headers: options.headers || {},
+          body: options.body || undefined,
+          credentials: "include",
+          mode: "cors"
+        }).then(function (resp) {
+          return resp.text().then(function (text) {
+            return { ok: resp.ok, status: resp.status, url: resp.url, headers: {}, cookies: [], body: text };
+          });
+        }).catch(function (error) {
+          return { ok: false, status: 500, url: url, headers: {}, cookies: [], body: "", error: String(error && error.message || error) };
+        });
+      }
+
+      function isCloudflarePage(html) {
+        var text = String(html || "");
+        if (text.length < 40) return false;
+        if (/btn-server|data-link\s*=|class=["'][^"']*post/i.test(text) && text.length > 800) return false;
+        return /cf-mitigated|Just a moment|Attention Required|cf-browser-verification|challenge-platform|cdn-cgi\/challenge|Enable JavaScript and cookies to continue/i.test(text)
+          || (/cloudflare/i.test(text) && /ray id|cf-ray|checking your browser/i.test(text));
+      }
+
+      function isUsefulHtml(html) {
+        var text = String(html || "");
+        if (text.length < 300) return false;
+        if (isCloudflarePage(text)) return false;
+        return /\/\d+\.html|btn-server|data-link\s*=|class=["'][^"']*post|og:image/i.test(text);
+      }
+
+      function respBody(resp) {
+        if (!resp) return "";
+        if (typeof resp.body === "string") return resp.body;
+        if (typeof resp.data === "string") return resp.data;
+        if (typeof resp.text === "string") return resp.text;
+        return "";
+      }
+
+      function respStatus(resp) {
+        return Number(resp && (resp.status || resp.statusCode) || 0) || 0;
+      }
+
+      function fishBridge() {
+        return window.FishPlayerWebVideo || window.fishplayerwebviewvideo || window.fishreaderwebviewvideo || null;
+      }
+
+      function tryWebViewFetch(url, headers) {
+        var hdrJson = JSON.stringify(headers || SITE_HEADERS);
+        var candidates = [
+          window.fetchCodeByWebView,
+          window.fetchByWebView,
+          window.webViewFetch,
+          window.fm && window.fm.fetchCodeByWebView,
+          window.fongmi && window.fongmi.fetchCodeByWebView,
+          fishBridge() && fishBridge().fetchCodeByWebView,
+          fishBridge() && fishBridge().httpGetTextAsync
+        ].filter(function (fn) { return typeof fn === "function"; });
+
+        var chain = Promise.resolve("");
+        candidates.forEach(function (fn) {
+          chain = chain.then(function (got) {
+            if (got && isUsefulHtml(got)) return got;
+            try {
+              var r = fn.length >= 2 ? fn(url, hdrJson) : fn(url);
+              return Promise.resolve(r).then(function (result) {
+                if (typeof result === "string") return result;
+                if (result && (result.body || result.data || result.text)) {
+                  return String(result.body || result.data || result.text);
+                }
+                return "";
+              }).catch(function () { return ""; });
+            } catch (e) {
+              return "";
+            }
+          });
+        });
+        return chain.then(function (text) {
+          return isUsefulHtml(text) ? text : "";
+        });
+      }
+
+      function trySessionFetch(url, headers) {
+        var bridge = fishBridge();
+        if (!bridge || typeof bridge.webpageHttpSessionAsync !== "function") {
+          return Promise.resolve("");
+        }
+        return bridge.webpageHttpSessionAsync(
+          url,
+          "GET",
+          "",
+          JSON.stringify(headers || SITE_HEADERS),
+          SUPJAV_SESSION_KEY,
+          true,
+          JSON.stringify({ transport: "browser", timeoutMs: 25000, maxBytes: 4194304, redirect: "follow" })
+        ).then(function (raw) {
+          var result = raw;
+          if (typeof raw === "string") {
+            try { result = JSON.parse(raw); } catch (e) { return isUsefulHtml(raw) ? raw : ""; }
+          }
+          var text = respBody(result) || (typeof result === "string" ? result : "");
+          return isUsefulHtml(text) ? text : "";
+        }).catch(function () { return ""; });
+      }
+
+      function nativeReq(url, headers) {
+        return waitForNativeSdk(1200).then(function () {
+          var s = sdk();
+          if (typeof s.req !== "function") return { ok: false, status: 0, body: "" };
+          return s.req(url, {
+            headers: headers || SITE_HEADERS,
+            timeout: 30,
+            credentials: "include"
+          });
+        }).catch(function (error) {
+          return { ok: false, status: 500, body: "", error: String(error && error.message || error) };
+        });
+      }
+
+      function requestText(url) {
+        var headers = SITE_HEADERS;
+        // 1) 原生/宿主请求  2) 鱼书会话  3) WebView 取源码
+        return nativeReq(url, headers).then(function (resp) {
+          var body = respBody(resp);
+          var st = respStatus(resp);
+          if (isUsefulHtml(body)) return body;
+          if (st === 403 || st === 503 || isCloudflarePage(body)) {
+            return trySessionFetch(url, headers).then(function (sessionHtml) {
+              if (sessionHtml) return sessionHtml;
+              return tryWebViewFetch(url, headers).then(function (wvHtml) {
+                if (wvHtml) return wvHtml;
+                // 仍失败：抛出可识别的 CF 错误，供 UI 出验证按钮
+                var err = new Error(CF_HINT);
+                err.code = "CF";
+                err.status = st || 403;
+                throw err;
+              });
+            });
+          }
+          if (body && body.length > 300 && !isCloudflarePage(body)) return body;
+          return trySessionFetch(url, headers).then(function (sessionHtml) {
+            if (sessionHtml) return sessionHtml;
+            return tryWebViewFetch(url, headers).then(function (wvHtml) {
+              if (wvHtml) return wvHtml;
+              if (!resp || !body) throw new Error((resp && resp.error) || ("HTTP " + (st || 500)));
+              if (isCloudflarePage(body) || st === 403) {
+                var err2 = new Error(CF_HINT);
+                err2.code = "CF";
+                err2.status = st || 403;
+                throw err2;
+              }
+              throw new Error((resp && resp.error) || ("HTTP " + (st || 500)));
+            });
+          });
+        });
+      }
+
+      function openVerifyPage(target) {
+        target = target || (HOST + "/zh/");
+        var bridge = fishBridge();
+        if (bridge && typeof bridge.webpageVerifyAsync === "function") {
+          toast("正在打开安全验证…");
+          return Promise.resolve(bridge.webpageVerifyAsync(JSON.stringify({
+            action: "verify",
+            url: target,
+            sessionKey: SUPJAV_SESSION_KEY
+          }))).then(function () {
+            toast("验证完成，正在重新加载");
+            return loadList(true);
+          }).catch(function (e) {
+            toast(e && e.message || "验证未完成");
+            try { window.open(target, "_blank"); } catch (ignore) {}
+          });
+        }
+        toast("请在打开的页面完成验证后点「重新加载」");
+        try {
+          if (window.fm && typeof window.fm.push === "function") {
+            window.fm.push(target);
+          } else {
+            window.open(target, "_blank", "noopener,noreferrer");
+          }
+        } catch (e) {
+          window.location.href = target;
+        }
+        return Promise.resolve();
+      }
+
+      function showLoadError(message, isCf) {
+        var msg = escapeHtml(message || "加载失败");
+        var actions = isCf
+          ? '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:14px">' +
+            '<button class="btn primary focusable" type="button" id="verifyCfBtn">去完成验证</button>' +
+            '<button class="btn focusable" type="button" id="retryLoadBtn">重新加载</button></div>' +
+            '<p style="margin:12px 0 0;font-size:12px;color:var(--muted);line-height:1.5">请在本 App 内打开的页面完成验证，不要只用外部浏览器。通过后返回再点重新加载。</p>'
+          : '<div style="margin-top:14px"><button class="btn primary focusable" type="button" id="retryLoadBtn">重新加载</button></div>';
+        $("grid").innerHTML = '<div class="empty"><div>' + msg + '</div>' + actions + '</div>';
+      }
+
+      function setStatus(text, loading) {
+        $("statusText").textContent = text || "";
+        $("status").classList.toggle("show", !!text);
+        $("status").querySelector(".spinner").style.display = loading ? "" : "none";
+      }
+
+      function toast(text) {
+        clearTimeout(toastTimer);
+        $("toast").textContent = text;
+        $("toast").classList.add("show");
+        toastTimer = setTimeout(function () { $("toast").classList.remove("show"); }, 2400);
+      }
+
+      function listUrlCandidates() {
+        var page = state.page || 1;
+        var urls = [];
+        function add(u) { if (u && urls.indexOf(u) < 0) urls.push(u); }
+        if (state.key) {
+          var q = encodeURIComponent(state.key);
+          add(HOST + "/?s=" + q);
+          add(HOST + "/zh/?s=" + q);
+          add(HOST + "/page/1/?s=" + q);
+          return urls;
+        }
+        if (state.nextUrl && state.page > 1) {
+          add(state.nextUrl);
+        }
+        var cat = state.cat || "";
+        if (!cat) {
+          add(page <= 1 ? HOST + "/zh/" : HOST + "/zh/page/" + page + "/");
+          add(page <= 1 ? HOST + "/" : HOST + "/page/" + page + "/");
+          return urls;
+        }
+        if (cat === "popular") {
+          add(page <= 1 ? HOST + "/zh/popular/" : HOST + "/zh/popular/page/" + page + "/");
+          add(page <= 1 ? HOST + "/zh/popular" : HOST + "/zh/popular/page/" + page);
+          return urls;
+        }
+        var slug = String(cat).replace(/^\/+|\/+$/g, "");
+        var base = "/zh/" + slug;
+        add(page <= 1 ? HOST + base + "/" : HOST + base + "/page/" + page + "/");
+        add(page <= 1 ? HOST + base : HOST + base + "/page/" + page);
+        return urls;
+      }
+
+      function updateSubtitle() {
+        document.title = state.key ? ("Supjav - " + state.key) : "Supjav";
+      }
+
+      function renderChips() {
+        $("chips").innerHTML = CATS.map(function (item) {
+          return '<button class="chip focusable' + (item[0] === state.cat && !state.key ? " active" : "") + '" type="button" data-cat="' + escapeAttr(item[0]) + '">' + escapeHtml(item[1]) + '</button>';
+        }).join("");
+      }
+
+      function renderList(options) {
+        options = options || {};
+        updateSubtitle();
+        if (!state.items.length && !state.busy) {
+          $("grid").innerHTML = '<div class="empty">没有找到内容</div>';
+        } else {
+          $("grid").innerHTML = state.items.map(renderCard).join("");
+        }
+        $("moreBtn").classList.toggle("show", !!state.hasMore && !state.busy);
+        if (options.focus) restoreListFocus();
+      }
+
+      function renderCard(item) {
+        var poster = item.pic ? '<img src="' + escapeAttr(item.pic) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add(\'fallback\');this.remove();">' : "";
+        var fallback = poster ? "" : '<span>' + escapeHtml(item.sn || item.id) + '</span>';
+        return '<button class="card focusable" type="button" data-id="' + escapeAttr(item.id) + '" data-key="vod-' + escapeAttr(item.id) + '">' +
+          '<div class="thumb' + (poster ? "" : " fallback") + '" style="background:' + posterGradient(item.id) + '">' + poster + fallback + '<div class="badge">' + escapeHtml(item.sn || ("#" + item.id)) + '</div></div>' +
+          '<div class="card-body"><div class="title">' + escapeHtml(item.title || item.sn || item.id) + '</div><div class="meta">' + escapeHtml(item.remark || "Supjav") + '</div></div>' +
+          '</button>';
+      }
+
+      function posterGradient(id) {
+        var hue = Math.abs(parseInt(id, 10) || 0) % 360;
+        return "linear-gradient(135deg,hsl(" + hue + ",36%,18%),hsl(" + ((hue + 58) % 360) + ",32%,12%))";
+      }
+
+      function extractNextPage(html, currentUrl, pageNumber) {
+        try {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var next = doc.querySelector('a.next, a.next-page, .pagination a.next, a[rel="next"]');
+          if (next && next.getAttribute("href")) return absoluteUrl(next.getAttribute("href"), HOST);
+          var links = Array.prototype.slice.call(doc.querySelectorAll(".pagination a, .nav-links a, .page-numbers a"));
+          for (var i = 0; i < links.length; i++) {
+            var t = cleanText(links[i].textContent);
+            if (/下一页|next|>|»/i.test(t) && links[i].getAttribute("href")) {
+              return absoluteUrl(links[i].getAttribute("href"), HOST);
+            }
+          }
+        } catch (e) {}
+        try {
+          var u = new URL(currentUrl || HOST + "/zh/");
+          var path = u.pathname.replace(/\/+$/, "");
+          var current = Number(pageNumber) || 1;
+          if (current <= 1) return HOST + path + "/page/2/";
+          return HOST + path.replace(/\/page\/\d+$/i, "") + "/page/" + (current + 1) + "/";
+        } catch (e2) {
+          return "";
+        }
+      }
+
+      function parseList(html) {
+        var items = [];
+        var seen = {};
+        if (!html) return items;
+        try {
+          var doc = new DOMParser().parseFromString(html, "text/html");
+          var anchors = Array.prototype.slice.call(doc.querySelectorAll("a[href]"));
+          anchors.forEach(function (a) {
+            var href = a.getAttribute("href") || "";
+            if (!/(?:\/(?:zh\/|en\/|ja\/)?)?\d+\.html(?:[?#]|$)/i.test(href)) return;
+            var absolute = absoluteUrl(href, HOST);
+            var id = "";
+            try {
+              var path = new URL(absolute).pathname;
+              var match = path.match(/\/(?:zh\/|en\/|ja\/)?(\d+)\.html\/?$/i);
+              if (match) id = match[1];
+            } catch (e) {}
+            if (!id || seen[id]) return;
+            seen[id] = true;
+            var card = (a.closest && a.closest(".post, article, .video-item, .item, .thumb, .entry")) || a.parentElement || a;
+            var img = (a.querySelector && a.querySelector("img")) || (card.querySelector && card.querySelector("img"));
+            var heading = card.querySelector && card.querySelector("h1,h2,h3,h4,.title,.entry-title,.post-title");
+            var title = cleanText(a.getAttribute("title") || (img && (img.getAttribute("alt") || img.getAttribute("title"))) || (heading && heading.textContent) || a.textContent || "");
+            var pic = "";
+            if (img) {
+              pic = img.getAttribute("data-original") || img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || img.getAttribute("src") || "";
+              if (!pic) {
+                var srcset = img.getAttribute("srcset") || "";
+                if (srcset) pic = srcset.split(",")[0].trim().split(/\s+/)[0];
+              }
+            }
+            pic = absoluteUrl(pic, HOST);
+            if (/^data:/i.test(pic)) pic = "";
+            var sn = (title.match(/[A-Z]{2,12}-?\d{2,6}/i) || [])[0] || ("#" + id);
+            items.push({
+              id: id,
+              title: title || sn,
+              sn: String(sn).toUpperCase(),
+              pic: pic,
+              remark: "Supjav",
+              url: absolute
+            });
+          });
+        } catch (e) {}
+        return items;
+      }
+
+      function extractSources(html, pageUrl) {
+        var out = [];
+        var seen = {};
+        function add(name, u) {
+          if (!u) return;
+          u = String(u).trim();
+          if (u.indexOf("//") === 0) u = "https:" + u;
+          if (!/^(https?:|supjav:)/i.test(u) || seen[u]) return;
+          if (u.length < 8) return;
+          seen[u] = true;
+          out.push({ name: name || "线路", url: u });
+        }
+        var text = String(html || "");
+        var m;
+        var serverRe = /<a\b([^>]*\bbtn-server\b[^>]*)>([\s\S]*?)<\/a>/gi;
+        while ((m = serverRe.exec(text)) !== null) {
+          var attrs = String(m[1] || "");
+          var token = ((attrs.match(/data-link=["']([^"']+)["']/i) || [])[1] || "").trim();
+          var label = cleanText(String(m[2] || "")) || "线路";
+          if (!token) continue;
+          if (/^https?:\/\//i.test(token)) add(label, token);
+          else add(label, "supjav://token/" + encodeURIComponent(token));
+        }
+        var anyLink = /<(?:a|button|div|span)\b([^>]*data-link=["'][^"']+["'][^>]*)>([\s\S]{0,80}?)<\//gi;
+        while ((m = anyLink.exec(text)) !== null) {
+          var attrs2 = String(m[1] || "");
+          var tok = ((attrs2.match(/data-link=["']([^"']{6,})["']/i) || [])[1] || "").trim();
+          var lab = cleanText(String(m[2] || "")) || cleanText(((attrs2.match(/title=["']([^"']+)["']/i) || [])[1] || "")) || "线路";
+          if (!tok) continue;
+          if (/^https?:\/\//i.test(tok)) add(lab, tok);
+          else add(lab, "supjav://token/" + encodeURIComponent(tok));
+        }
+        var mediaRe = /https?:\/\/[^\s"'<>\]\}]+/gi;
+        while ((m = mediaRe.exec(text)) !== null) {
+          var media = String(m[0] || "").replace(/&amp;/g, "&").replace(/\\\//g, "/").replace(/[),;]+$/g, "");
+          if (!/\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(media)) continue;
+          if (/google|gstatic|analytics/i.test(media)) continue;
+          add(/\.m3u8(?:[?#]|$)/i.test(media) ? "M3U8" : "直链", media);
+        }
+        if (!out.length && pageUrl) add("页面", pageUrl);
+        return out;
+      }
+
+      function loadList(reset) {
+        if (state.busy) return Promise.resolve();
+        if (reset) {
+          state.page = 1;
+          state.items = [];
+          state.hasMore = false;
+          state.nextUrl = "";
+          window.scrollTo(0, 0);
+        }
+        state.busy = true;
+        setStatus("加载中", true);
+        renderList();
+        var candidates = listUrlCandidates();
+        if (!reset && state.nextUrl) candidates = [state.nextUrl].concat(candidates);
+        var usedUrl = candidates[0] || (HOST + "/zh/");
+        var chain = Promise.resolve(null);
+        candidates.forEach(function (u) {
+          chain = chain.then(function (got) {
+            if (got) return got;
+            return requestText(u).then(function (html) {
+              var list = parseList(html);
+              if (list.length) return { html: html, url: u, list: list };
+              // 有有效 HTML 但解析为空也记下，便于换候选
+              if (html && html.length > 500 && !isCloudflarePage(html)) {
+                return { html: html, url: u, list: list };
+              }
+              return null;
+            }).catch(function (err) {
+              // 保留最后一个错误，继续试下一个 URL
+              chain._lastError = err;
+              return null;
+            });
+          });
+        });
+        return chain.then(function (got) {
+          if (!got) {
+            var err = chain._lastError || new Error("暂时没有读到视频数据");
+            throw err;
+          }
+          usedUrl = got.url;
+          var next = got.list || [];
+          if (reset) state.items = [];
+          var known = {};
+          state.items.forEach(function (item) { known[item.id] = true; });
+          next.forEach(function (item) {
+            if (!known[item.id]) state.items.push(item);
+          });
+          state.nextUrl = extractNextPage(got.html, usedUrl, state.page);
+          state.hasMore = !!state.nextUrl || next.length >= 8;
+          setStatus("", false);
+          if (reset && !state.items.length) {
+            showLoadError("没有解析到内容，可换分类或完成验证后重试", false);
+          }
+        }).catch(function (error) {
+          setStatus("", false);
+          var msg = error && error.message || String(error);
+          var isCf = (error && error.code === "CF") || /403|503|Cloudflare|安全验证|CF_HINT/i.test(msg);
+          if (reset && !state.items.length) showLoadError(msg, isCf);
+          toast("加载失败：" + msg);
+        }).then(function () {
+          state.busy = false;
+          if (state.items.length) renderList({ focus: true });
+          saveSnapshot();
+        });
+      }
+
+      function loadMore() {
+        if (state.busy || !state.hasMore) return;
+        state.page += 1;
+        loadList(false);
+      }
+
+      function switchCat(cat) {
+        state.cat = cat;
+        state.key = "";
+        $("searchInput").value = "";
+        renderChips();
+        history.replaceState({ route: "home" }, "", "#home");
+        loadList(true);
+      }
+
+      function doSearch(keyword) {
+        keyword = String(keyword || "").trim();
+        if (!keyword) return;
+        state.key = keyword;
+        state.cat = "";
+        renderChips();
+        history.replaceState({ route: "home" }, "", "#search=" + encodeURIComponent(keyword));
+        loadList(true);
+      }
+
+      function openDetail(id, options) {
+        options = options || {};
+        var existing = state.items.find(function (item) { return item.id === String(id); }) || { id: String(id), title: "Supjav", sn: "#" + id, pic: "" };
+        state.playLine = 0;
+        if (options.forceSheet) {
+          state.detail = { loading: true, item: existing };
+          renderDetail();
+          showDetail(options.skipHistory);
+        } else {
+          setStatus("读取播放信息", true);
+        }
+        var vid = String(id)
+          .replace(/^https?:\/\/[^/]+\//i, "")
+          .replace(/\.html$/i, "")
+          .replace(/^(?:zh|en|ja)\//i, "")
+          .replace(/\/+$/, "");
+        var candidates = [
+          HOST + "/zh/" + vid + ".html",
+          HOST + "/" + vid + ".html",
+          HOST + "/ja/" + vid + ".html",
+          HOST + "/en/" + vid + ".html"
+        ];
+        var chain = Promise.resolve(null);
+        candidates.forEach(function (u) {
+          chain = chain.then(function (got) {
+            if (got) return got;
+            return requestText(u).then(function (html) {
+              if (html && html.length > 200 && !isCloudflarePage(html)) {
+                return { html: html, url: u };
+              }
+              return null;
+            }).catch(function () { return null; });
+          });
+        });
+        chain.then(function (got) {
+          if (!got) throw new Error("详情页加载失败");
+          var detail = parseDetail(got.html, existing, got.url);
+          state.detail = detail;
+          setStatus("", false);
+          saveSnapshot();
+          renderDetail();
+          showDetail(options.skipHistory);
+        }).catch(function (error) {
+          setStatus("", false);
+          state.detail = { error: error.message || String(error), item: existing };
+          renderDetail();
+          showDetail(options.skipHistory);
+        });
+      }
+
+      function parseDetail(html, item, pageUrl) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+        var title = cleanText((doc.querySelector("h1") || {}).textContent) || item.title || item.id;
+        var pic = item.pic || "";
+        var og = doc.querySelector('meta[property="og:image"], meta[name="twitter:image"]');
+        if (og && og.getAttribute("content")) pic = absoluteUrl(og.getAttribute("content"), HOST);
+        var desc = cleanText((doc.querySelector('meta[name="description"]') || {}).content || "");
+        if (desc && title) desc = cleanText(desc.replace(title, ""));
+        var sources = extractSources(html, pageUrl);
+        return {
+          item: item,
+          title: title,
+          pic: pic,
+          desc: desc,
+          pageUrl: pageUrl,
+          sources: sources,
+          url: sources[0] && sources[0].url || ""
+        };
+      }
+
+      function showDetail(skipHistory) {
+        document.body.classList.add("detail-active");
+        $("detailSheet").classList.add("active");
+        $("detailSheet").setAttribute("aria-hidden", "false");
+        if (!skipHistory && location.hash !== "#detail") {
+          history.pushState({ route: "detail", id: state.detail && state.detail.item && state.detail.item.id }, "", "#detail");
+        }
+        setTimeout(function () { focusRemoteTarget($("closeDetailBtn")); }, 40);
+      }
+
+      function closeDetail(fromPop) {
+        document.body.classList.remove("detail-active");
+        $("detailSheet").classList.remove("active");
+        $("detailSheet").setAttribute("aria-hidden", "true");
+        state.detail = null;
+        if (!fromPop && location.hash === "#detail") history.back();
+        requestAnimationFrame(restoreListFocus);
+      }
+
+      function renderDetail() {
+        var detail = state.detail || {};
+        var item = detail.item || {};
+        $("detailSub").textContent = item.sn || "Supjav";
+        if (detail.loading) {
+          $("detailBody").innerHTML = '<div class="empty"><span class="spinner"></span>&nbsp;加载详情</div>';
+          return;
+        }
+        if (detail.error) {
+          $("detailBody").innerHTML = '<div class="empty">详情加载失败：' + escapeHtml(detail.error) + '</div>';
+          return;
+        }
+        var title = detail.title || item.title || "Supjav";
+        var poster = detail.pic || item.pic || "";
+        var posterHtml = poster ? '<img src="' + escapeAttr(poster) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove();">' : "";
+        var sources = detail.sources || [];
+        var playButton = sources.length
+          ? '<button class="btn primary focusable" id="playBtn" type="button"><svg class="icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>播放</button>'
+          : "";
+        var tags = [item.sn, "Supjav"].filter(function (text, index, arr) {
+          text = cleanText(text);
+          return text && arr.indexOf(text) === index;
+        }).map(function (text) {
+          return '<span class="detail-tag">' + escapeHtml(text) + '</span>';
+        }).join("");
+        var lines = sources.length
+          ? '<section class="detail-section"><div class="detail-section-title">线路</div><div class="line-row">' +
+            sources.map(function (s, i) {
+              return '<button class="line-chip focusable' + (i === state.playLine ? " active" : "") + '" type="button" data-line="' + i + '">' + escapeHtml(s.name) + '</button>';
+            }).join("") +
+            '</div></section>'
+          : "";
+        var desc = detail.desc
+          ? '<section class="detail-section"><div class="detail-section-title">简介</div><div class="detail-section-text"><p>' + escapeHtml(detail.desc) + '</p></div></section>'
+          : "";
+        var extra = (lines || desc) ? '<div class="detail-extra">' + lines + desc + '</div>' : "";
+        $("detailBody").innerHTML =
+          '<article class="detail-card">' +
+          '<div class="poster" style="background:' + posterGradient(item.id) + '">' + posterHtml + '</div>' +
+          '<div class="detail-summary"><h2 class="detail-title">' + escapeHtml(title) + '</h2>' +
+          '<div class="detail-tags">' + tags + '</div>' +
+          '<div class="actions">' + playButton + '</div>' +
+          '</div>' + extra + '</article>';
+      }
+
+      function pickSource() {
+        var detail = state.detail || {};
+        var sources = detail.sources || [];
+        if (!sources.length) return null;
+        var idx = Math.max(0, Math.min(state.playLine || 0, sources.length - 1));
+        return sources[idx];
+      }
+
+      function isDirectMedia(url) {
+        return /\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(String(url || ""));
+      }
+
+      function resolveTokenGateways(rawToken) {
+        var raw = String(rawToken || "");
+        var reversed = raw.split("").reverse().join("");
+        var hosts = ["lk1.supremejav.com", "lk2.supremejav.com", "lk3.supremejav.com", "lk4.supremejav.com"];
+        var out = [];
+        [reversed, raw].forEach(function (token) {
+          if (!token) return;
+          hosts.forEach(function (host) {
+            var u = "https://" + host + "/supjav.php?c=" + encodeURIComponent(token);
+            if (out.indexOf(u) < 0) out.push(u);
+          });
+        });
+        return out;
+      }
+
+      function extractPlayableFromHtml(html) {
+        var text = String(html || "");
+        var found = [];
+        var re = /https?:\/\/[^\s"'<>\]\}]+/gi;
+        var m;
+        while ((m = re.exec(text)) !== null) {
+          var media = String(m[0] || "").replace(/&amp;/g, "&").replace(/\\\//g, "/").replace(/[),;]+$/g, "");
+          if (/\.(?:mp4|m3u8|mpd)(?:[?#]|$)/i.test(media) && !/google|gstatic|analytics/i.test(media)) {
+            found.push(media);
+          }
+        }
+        var iframe = text.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+        if (iframe && iframe[1]) found.push(absoluteUrl(iframe[1], HOST));
+        return found;
+      }
+
+      function resolvePlayUrl(source) {
+        if (!source || !source.url) return Promise.reject(new Error("没有播放地址"));
+        var url = String(source.url);
+        if (isDirectMedia(url) || /^https?:\/\//i.test(url) && !/^supjav:/i.test(url) && !/supjav\.php/i.test(url)) {
+          if (isDirectMedia(url)) return Promise.resolve(url);
+        }
+        var token = "";
+        if (/^supjav:\/\/token\//i.test(url)) {
+          try { token = decodeURIComponent(url.slice("supjav://token/".length)); } catch (e) { token = ""; }
+        } else if (/supremejav\.com\/supjav\.php/i.test(url)) {
+          try {
+            var c = new URL(url).searchParams.get("c") || "";
+            token = c.split("").reverse().join("");
+          } catch (e2) { token = ""; }
+        }
+        if (!token && /^https?:\/\//i.test(url)) {
+          return requestText(url).then(function (html) {
+            var list = extractPlayableFromHtml(html);
+            if (list.length) return list[0];
+            throw new Error("未能解析出媒体地址");
+          });
+        }
+        if (!token) return Promise.reject(new Error("线路 token 无效"));
+        var gateways = resolveTokenGateways(token);
+        var chain = Promise.resolve(null);
+        gateways.forEach(function (g) {
+          chain = chain.then(function (got) {
+            if (got) return got;
+            return requestText(g).then(function (html) {
+              var list = extractPlayableFromHtml(html);
+              if (list.length) return list[0];
+              if (/^https?:\/\//i.test(html.trim().slice(0, 12))) return html.trim().split(/\s/)[0];
+              return null;
+            }).catch(function () { return null; });
+          });
+        });
+        return chain.then(function (playUrl) {
+          if (!playUrl) throw new Error("线路解析失败");
+          return playUrl;
+        });
+      }
+
+      function playDetail() {
+        var detail = state.detail || {};
+        var source = pickSource();
+        if (!source) {
+          toast("没有播放地址");
+          return;
+        }
+        toast("正在解析 " + (source.name || "线路") + "…");
+        resolvePlayUrl(source).then(function (playUrl) {
+          var title = detail.title || (detail.item && detail.item.title) || "Supjav";
+          return waitForNativeSdk(1500).then(function () {
+            return sdk().play(playUrl, title);
+          });
+        }).then(function () {
+          toast("已交给播放器");
+          saveSnapshot();
+        }).catch(function (error) {
+          toast("播放失败：" + (error.message || error));
+        });
+      }
+
+      function saveSnapshot() {
+        state.scrollY = window.scrollY || 0;
+        var active = document.activeElement;
+        if (active && active.dataset && active.dataset.key) state.focusKey = active.dataset.key;
+        var data = {
+          time: Date.now(),
+          cat: state.cat,
+          key: state.key,
+          page: state.page,
+          items: state.items,
+          hasMore: state.hasMore,
+          nextUrl: state.nextUrl,
+          scrollY: state.scrollY,
+          focusKey: state.focusKey
+        };
+        try {
+          sdk().cache.set(SNAPSHOT_KEY, JSON.stringify(data), CACHE_RULE).catch(function () {});
+        } catch (e) {
+          try { localStorage.setItem("fm_" + SNAPSHOT_KEY, JSON.stringify(data)); } catch (ignore) {}
+        }
+      }
+
+      function restoreSnapshot() {
+        return waitForNativeSdk(1200).then(function () {
+          return sdk().cache.get(SNAPSHOT_KEY, CACHE_RULE);
+        }).catch(function () {
+          try { return localStorage.getItem("fm_" + SNAPSHOT_KEY) || ""; } catch (e) { return ""; }
+        }).then(function (text) {
+          var data = {};
+          try { data = JSON.parse(text || "{}"); } catch (e) { data = {}; }
+          if (!data || Date.now() - Number(data.time || 0) > 2 * 60 * 60 * 1000) return false;
+          state.cat = data.cat || "";
+          state.key = data.key || "";
+          state.page = Number(data.page || 1);
+          state.items = Array.isArray(data.items) ? data.items : [];
+          state.hasMore = !!data.hasMore;
+          state.nextUrl = data.nextUrl || "";
+          state.scrollY = Number(data.scrollY || 0);
+          state.focusKey = data.focusKey || "";
+          $("searchInput").value = state.key;
+          renderChips();
+          renderList();
+          setTimeout(function () {
+            window.scrollTo(0, state.scrollY || 0);
+            restoreListFocus();
+          }, 50);
+          return state.items.length > 0;
+        });
+      }
+
+      function focusRemoteTarget(target) {
+        if (!target) return;
+        try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+        var rect = target.getBoundingClientRect();
+        var topLimit = 12;
+        var bottomLimit = window.innerHeight - 18;
+        if (rect.top < topLimit || rect.bottom > bottomLimit) target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+
+      function isVisibleFocusable(el) {
+        if (!el || !el.matches || !el.matches(".focusable,button,input")) return false;
+        if (el.disabled || el.getAttribute("tabindex") === "-1") return false;
+        if (el.closest("[aria-hidden='true']")) return false;
+        var rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== "hidden";
+      }
+
+      function focusScopeRoot() {
+        if ($("detailSheet").classList.contains("active")) return $("detailSheet");
+        return document;
+      }
+
+      function focusables() {
+        return Array.prototype.slice.call(focusScopeRoot().querySelectorAll(".focusable,button,input")).filter(isVisibleFocusable);
+      }
+
+      function restoreListFocus() {
+        var target = state.focusKey ? document.querySelector('[data-key="' + cssEscape(state.focusKey) + '"]') : null;
+        if (!target) target = $("grid").querySelector(".card") || $("chips").querySelector(".chip.active") || $("chips").querySelector(".chip");
+        focusRemoteTarget(target);
+      }
+
+      function cssEscape(value) {
+        if (window.CSS && CSS.escape) return CSS.escape(value);
+        return String(value).replace(/"/g, '\\"');
+      }
+
+      function moveFocus(key) {
+        var current = document.activeElement;
+        if (!isVisibleFocusable(current)) {
+          focusRemoteTarget(focusables()[0]);
+          return;
+        }
+        var items = focusables();
+        var curRect = current.getBoundingClientRect();
+        var cx = curRect.left + curRect.width / 2;
+        var cy = curRect.top + curRect.height / 2;
+        var best = null;
+        var bestScore = Infinity;
+        items.forEach(function (el) {
+          if (el === current) return;
+          var r = el.getBoundingClientRect();
+          var x = r.left + r.width / 2;
+          var y = r.top + r.height / 2;
+          var dx = x - cx;
+          var dy = y - cy;
+          if (key === "ArrowLeft" && dx >= -4) return;
+          if (key === "ArrowRight" && dx <= 4) return;
+          if (key === "ArrowUp" && dy >= -4) return;
+          if (key === "ArrowDown" && dy <= 4) return;
+          var primary = key === "ArrowLeft" || key === "ArrowRight" ? Math.abs(dx) : Math.abs(dy);
+          var secondary = key === "ArrowLeft" || key === "ArrowRight" ? Math.abs(dy) : Math.abs(dx);
+          var score = primary * 4 + secondary;
+          if (score < bestScore) {
+            bestScore = score;
+            best = el;
+          }
+        });
+        if (best) focusRemoteTarget(best);
+      }
+
+      function bindEvents() {
+        $("chips").addEventListener("click", function (event) {
+          var btn = event.target.closest("[data-cat]");
+          if (btn) switchCat(btn.dataset.cat);
+        });
+        $("grid").addEventListener("click", function (event) {
+          if (event.target.closest("#verifyCfBtn")) {
+            openVerifyPage(HOST + "/zh/");
+            return;
+          }
+          if (event.target.closest("#retryLoadBtn")) {
+            loadList(true);
+            return;
+          }
+          var card = event.target.closest("[data-id]");
+          if (!card) return;
+          state.focusKey = card.dataset.key || "";
+          saveSnapshot();
+          openDetail(card.dataset.id, { forceSheet: true });
+        });
+        $("moreBtn").addEventListener("click", loadMore);
+        $("searchForm").addEventListener("submit", function (event) {
+          event.preventDefault();
+          doSearch($("searchInput").value);
+          $("searchInput").blur();
+          $("searchInput").setAttribute("readonly", "readonly");
+        });
+        $("searchInput").addEventListener("click", function () { $("searchInput").removeAttribute("readonly"); });
+        $("searchInput").addEventListener("keydown", function (event) {
+          if (event.key === "Enter") $("searchForm").dispatchEvent(new Event("submit", { cancelable: true }));
+          if (event.key === "Escape" || (event.key === "Backspace" && !$("searchInput").value)) {
+            $("searchInput").setAttribute("readonly", "readonly");
+            $("searchInput").blur();
+            restoreListFocus();
+          }
+        });
+        $("closeDetailBtn").addEventListener("click", function () { closeDetail(false); });
+        $("detailBody").addEventListener("click", function (event) {
+          var line = event.target.closest("[data-line]");
+          if (line) {
+            state.playLine = Number(line.dataset.line) || 0;
+            renderDetail();
+            return;
+          }
+          if (event.target.closest("#playBtn")) playDetail();
+        });
+        document.addEventListener("focusin", function (event) {
+          var el = event.target;
+          if (el && el.dataset && el.dataset.key) state.focusKey = el.dataset.key;
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.defaultPrevented) return;
+          if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].indexOf(event.key) >= 0) {
+            event.preventDefault();
+            moveFocus(event.key);
+          } else if (event.key === "Enter") {
+            var active = document.activeElement;
+            if (active && isVisibleFocusable(active) && active.tagName !== "INPUT") {
+              event.preventDefault();
+              active.click();
+            } else if (active === $("searchInput") && $("searchInput").hasAttribute("readonly")) {
+              event.preventDefault();
+              $("searchInput").removeAttribute("readonly");
+            }
+          } else if (event.key === "Escape" || event.key === "Backspace") {
+            if ($("detailSheet").classList.contains("active")) {
+              event.preventDefault();
+              closeDetail(false);
+            }
+          }
+        });
+        window.addEventListener("popstate", function () {
+          if (location.hash !== "#detail" && $("detailSheet").classList.contains("active")) closeDetail(true);
+        });
+        window.addEventListener("beforeunload", saveSnapshot);
+        window.addEventListener("fmresume", function () {
+          restoreListFocus();
+        });
+        window.addEventListener("fmsdk", function () {
+          document.documentElement.classList.add("fm-native");
+          state.sdkReady = true;
+        });
+      }
+
+      function init() {
+        renderChips();
+        bindEvents();
+        waitForNativeSdk(1800).then(function (ready) {
+          state.sdkReady = ready;
+          if (window.fongmiBridge || window.fm || window.fongmi) document.documentElement.classList.add("fm-native");
+          return restoreSnapshot();
+        }).then(function (restored) {
+          if (!restored) return loadList(true);
+          if (!state.items.length) return loadList(true);
+          return null;
+        }).then(function () {
+          if (location.hash === "#detail" && state.focusKey) {
+            var id = state.focusKey.replace(/^vod-/, "");
+            if (id) openDetail(id, { skipHistory: true, forceSheet: true });
+          }
+          setTimeout(restoreListFocus, 120);
+        }).catch(function (error) {
+          $("grid").innerHTML = '<div class="empty">初始化失败：' + escapeHtml(error.message || error) + '</div>';
+        });
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
