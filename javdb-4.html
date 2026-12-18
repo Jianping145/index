@@ -950,9 +950,10 @@
       ];
       var CONFIG = {
         pageSize: 24,
-        apiMiddle: "lpw6vgqzsp",
-        apiSuffix: "71cf27bb3c0bcdf207b64abecddc970098c7421ee7203b9cdae54478478a199e7d5a6e1a57691123c1a931c057842fb73ba3b3c83bcd69c17ccf174081e3d8aa",
-        apiUA: "Dart/3.5 (dart:io)"
+        apiUA: "Dart/3.14 (dart:io)",
+        // X-JD v2 (App 1.9.44) device registration key
+        appKeyId: "zgderkluz0",
+        appKey: "e1184d85e8e82e466ecc6d6932462eeae0ef6856f15288222234d107b1f812b6"
       };
       var state = {
         currentCategory: "hot",
@@ -1089,94 +1090,279 @@
         return rstr2hex(rstrMD5(str2rstrUTF8(string)));
       }
 
-      function apiSignature() {
-        var ts = Math.floor(Date.now() / 1000);
-        return ts + "." + CONFIG.apiMiddle + "." + md5(String(ts) + CONFIG.apiSuffix);
+      
+      // ---- SHA256 / HMAC-SHA256 (X-JD v2) ----
+      function sha256Bytes(bytes) {
+        // pure JS SHA-256, input Uint8Array, output Uint8Array(32)
+        var K = new Uint32Array([
+          0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+          0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+          0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+          0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+          0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+          0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+          0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+          0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+        ]);
+        function rotr(x,n){ return (x>>>n) | (x<<(32-n)); }
+        var l = bytes.length;
+        var withOne = new Uint8Array(((l + 9 + 63) & ~63));
+        withOne.set(bytes);
+        withOne[l] = 0x80;
+        var bitLen = l * 8;
+        withOne[withOne.length - 1] = bitLen & 0xff;
+        withOne[withOne.length - 2] = (bitLen >>> 8) & 0xff;
+        withOne[withOne.length - 3] = (bitLen >>> 16) & 0xff;
+        withOne[withOne.length - 4] = (bitLen >>> 24) & 0xff;
+        // for messages < 2^32 bits length high words stay 0
+        var H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);
+        var w = new Uint32Array(64);
+        for (var i = 0; i < withOne.length; i += 64) {
+          for (var t = 0; t < 16; t++) {
+            var o = i + t * 4;
+            w[t] = (withOne[o] << 24) | (withOne[o+1] << 16) | (withOne[o+2] << 8) | withOne[o+3];
+          }
+          for (t = 16; t < 64; t++) {
+            var s0 = rotr(w[t-15],7) ^ rotr(w[t-15],18) ^ (w[t-15]>>>3);
+            var s1 = rotr(w[t-2],17) ^ rotr(w[t-2],19) ^ (w[t-2]>>>10);
+            w[t] = (w[t-16] + s0 + w[t-7] + s1) >>> 0;
+          }
+          var a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+          for (t = 0; t < 64; t++) {
+            var S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+            var ch = (e & f) ^ (~e & g);
+            var t1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+            var S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+            var maj = (a & b) ^ (a & c) ^ (b & c);
+            var t2 = (S0 + maj) >>> 0;
+            h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+          }
+          H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+          H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+        }
+        var out = new Uint8Array(32);
+        for (var i = 0; i < 8; i++) {
+          out[i*4] = (H[i]>>>24)&255; out[i*4+1]=(H[i]>>>16)&255; out[i*4+2]=(H[i]>>>8)&255; out[i*4+3]=H[i]&255;
+        }
+        return out;
+      }
+      function toUtf8Bytes(str) {
+        str = String(str || "");
+        if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(str);
+        var utf8 = unescape(encodeURIComponent(str));
+        var arr = new Uint8Array(utf8.length);
+        for (var i = 0; i < utf8.length; i++) arr[i] = utf8.charCodeAt(i);
+        return arr;
+      }
+      function bytesToHex(bytes) {
+        var hex = "";
+        for (var i = 0; i < bytes.length; i++) hex += ((bytes[i] >> 4) & 0xf).toString(16) + (bytes[i] & 0xf).toString(16);
+        return hex;
+      }
+      function sha256Hex(strOrBytes) {
+        var bytes = (typeof strOrBytes === "string") ? toUtf8Bytes(strOrBytes) : strOrBytes;
+        return bytesToHex(sha256Bytes(bytes));
+      }
+      function hmacSha256Hex(keyStr, msgStr) {
+        var key = toUtf8Bytes(keyStr);
+        var block = 64;
+        if (key.length > block) key = sha256Bytes(key);
+        var oKey = new Uint8Array(block);
+        var iKey = new Uint8Array(block);
+        for (var i = 0; i < block; i++) {
+          var k = i < key.length ? key[i] : 0;
+          oKey[i] = k ^ 0x5c;
+          iKey[i] = k ^ 0x36;
+        }
+        var inner = new Uint8Array(block + toUtf8Bytes(msgStr).length);
+        inner.set(iKey);
+        inner.set(toUtf8Bytes(msgStr), block);
+        var innerHash = sha256Bytes(inner);
+        var outer = new Uint8Array(block + 32);
+        outer.set(oKey);
+        outer.set(innerHash, block);
+        return bytesToHex(sha256Bytes(outer));
+      }
+      function randomNonce() {
+        var arr = new Uint8Array(16);
+        if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(arr);
+        else for (var i = 0; i < 16; i++) arr[i] = Math.floor(Math.random() * 256);
+        return bytesToHex(arr);
+      }
+      function xjdSign(id, secret, method, path, query, bodyStr, ts, nonce) {
+        var bodyBytes = toUtf8Bytes(bodyStr || "");
+        var bodyHash = bytesToHex(sha256Bytes(bodyBytes));
+        var message = ["JD2", method, path, query || "", bodyHash, String(ts), nonce, id].join("\n");
+        return hmacSha256Hex(secret, message);
+      }
+      function encodeQuerySorted(params) {
+        if (!params) return "";
+        var keys = Object.keys(params).filter(function (k) {
+          var v = params[k];
+          return v !== undefined && v !== null && String(v) !== "";
+        }).sort();
+        return keys.map(function (k) {
+          return encodeURIComponent(k) + "=" + encodeURIComponent(String(params[k]));
+        }).join("&");
       }
 
-      function buildApiHeaders() {
-        return {
-          "jdsignature": apiSignature(),
+      var deviceCreds = null;
+      try {
+        var saved = localStorage.getItem("javdb_device_creds");
+        if (saved) deviceCreds = JSON.parse(saved);
+      } catch (e) { deviceCreds = null; }
+
+      function saveDeviceCreds(creds) {
+        deviceCreds = creds;
+        try {
+          if (creds) localStorage.setItem("javdb_device_creds", JSON.stringify(creds));
+          else localStorage.removeItem("javdb_device_creds");
+        } catch (e) {}
+      }
+
+      function registerDevice() {
+        var path = "/api/v2/devices";
+        var ts = Math.floor(Date.now() / 1000);
+        var nonce = randomNonce();
+        var sig = xjdSign(CONFIG.appKeyId, CONFIG.appKey, "POST", path, "", "", ts, nonce);
+        var headers = {
+          "x-jd-ts": String(ts),
+          "x-jd-nonce": nonce,
+          "x-jd-sign": sig,
+          "x-jd-key": CONFIG.appKeyId,
           "User-Agent": CONFIG.apiUA,
           "Accept": "application/json",
-          "Accept-Language": "zh-TW,zh;q=0.9"
+          "Accept-Language": "zh-CN,zh;q=0.9",
+          "Content-Type": "application/x-www-form-urlencoded"
+        };
+        log("registerDevice");
+        var fm = sdk();
+        var url = API_HOST + path;
+        var request;
+        if (fm && typeof fm.req === "function") {
+          request = fm.req(url, { method: "POST", headers: headers, body: "", responseType: "text", timeout: 15 })
+            .then(function (resp) {
+              if (!resp || resp.body == null) throw new Error("设备注册无响应");
+              return String(resp.body);
+            });
+        } else {
+          request = fetch(url, { method: "POST", headers: headers, body: "" }).then(function (r) { return r.text(); });
+        }
+        return request.then(function (txt) {
+          var j = JSON.parse(txt);
+          var data = (j && j.data) || j || {};
+          if (!(j && (j.success === 1 || j.success === true)) || !data.device_id || !data.device_secret) {
+            throw new Error((j && j.message) || "设备注册失败");
+          }
+          var creds = { device_id: data.device_id, device_secret: data.device_secret };
+          saveDeviceCreds(creds);
+          log("device registered", creds.device_id);
+          return creds;
+        });
+      }
+
+      function ensureDevice() {
+        if (deviceCreds && deviceCreds.device_id && deviceCreds.device_secret) {
+          return Promise.resolve(deviceCreds);
+        }
+        return registerDevice();
+      }
+
+      function buildXjdHeaders(method, path, query, bodyStr, creds) {
+        var ts = Math.floor(Date.now() / 1000);
+        var nonce = randomNonce();
+        var sig = xjdSign(creds.device_id, creds.device_secret, method, path, query || "", bodyStr || "", ts, nonce);
+        return {
+          "x-jd-ts": String(ts),
+          "x-jd-nonce": nonce,
+          "x-jd-sign": sig,
+          "x-jd-device": creds.device_id,
+          "User-Agent": CONFIG.apiUA,
+          "Accept": "application/json",
+          "Accept-Language": "zh-CN,zh;q=0.9"
         };
       }
 
-      function apiRequest(path, params) {
-        var url = API_HOST + path;
-        var qs = [];
-        if (params) {
-          Object.keys(params).forEach(function (k) {
-            var v = params[k];
-            if (v !== undefined && v !== null && String(v) !== "") {
-              qs.push(encodeURIComponent(k) + "=" + encodeURIComponent(String(v)));
-            }
-          });
-        }
-        if (qs.length) url += (url.indexOf("?") >= 0 ? "&" : "?") + qs.join("&");
+function apiRequest(path, params) {
+        var query = encodeQuerySorted(params);
+        var url = API_HOST + path + (query ? ("?" + query) : "");
         log("apiRequest", url);
 
-        var fm = sdk();
-        var request;
-        if (fm && typeof fm.req === "function") {
-          // fm.req 的 timeout 单位是秒；旧版写成 15000，会造成请求超时设置异常。
-          request = fm.req(url, {
-            method: "GET",
-            headers: buildApiHeaders(),
-            responseType: "text",
-            timeout: 15
-          }).then(function (resp) {
-            if (!resp) throw new Error("API 无响应（fm.req 返回空值）");
-            if (resp.ok === false) {
-              throw new Error("API 请求失败 HTTP " + (resp.status || "未知") +
-                (resp.error ? "：" + resp.error : ""));
+        function doOnce(creds) {
+          var headers = buildXjdHeaders("GET", path, query, "", creds);
+          var fm = sdk();
+          var request;
+          if (fm && typeof fm.req === "function") {
+            request = fm.req(url, {
+              method: "GET",
+              headers: headers,
+              responseType: "text",
+              timeout: 15
+            }).then(function (resp) {
+              if (!resp) throw new Error("API 无响应（fm.req 返回空值）");
+              if (resp.ok === false) {
+                throw new Error("API 请求失败 HTTP " + (resp.status || "未知") +
+                  (resp.error ? "：" + resp.error : ""));
+              }
+              var status = Number(resp.status || 0);
+              if (status && (status < 200 || status >= 300)) {
+                throw new Error("API HTTP " + status);
+              }
+              if (resp.body === undefined || resp.body === null) {
+                throw new Error("API 响应缺少 body");
+              }
+              return resp.body;
+            });
+          } else {
+            var browserHeaders = {
+              "Accept": "application/json",
+              "Accept-Language": "zh-CN,zh;q=0.9"
+            };
+            // 浏览器环境尽量带上签名头（若 CORS 允许）
+            Object.keys(headers).forEach(function (k) { browserHeaders[k] = headers[k]; });
+            request = fetch(url, { method: "GET", headers: browserHeaders }).then(function (resp) {
+              if (!resp.ok) throw new Error("API HTTP " + resp.status);
+              return resp.text();
+            }).catch(function (err) {
+              if (err && (err.name === "TypeError" || /fetch|network|cors/i.test(err.message || ""))) {
+                throw new Error("浏览器跨域请求失败；请在支持 fm.req 的蜂蜜影视/FongMi WebHome 环境中打开，或检查 App 网络代理。");
+              }
+              throw err;
+            });
+          }
+          return request.then(function (body) {
+            var txt;
+            if (typeof body === "string") txt = body.trim();
+            else {
+              try { txt = JSON.stringify(body); } catch (e) { txt = ""; }
             }
-            var status = Number(resp.status || 0);
-            if (status && (status < 200 || status >= 300)) {
-              throw new Error("API HTTP " + status);
+            if (!txt) throw new Error("API 空响应");
+            var j;
+            try { j = JSON.parse(txt); }
+            catch (e) { throw new Error("API 返回非 JSON：" + txt.slice(0, 160)); }
+            if (j && (j.success === 1 || j.success === true)) return j.data || {};
+            var action = (j && j.action) || "";
+            var msg = (j && (j.message || j.error)) || "接口返回异常";
+            if (action === "DeviceExpired" || action === "InvalidSignature") {
+              var err = new Error(String(msg));
+              err.action = action;
+              throw err;
             }
-            if (resp.body === undefined || resp.body === null) {
-              throw new Error("API 响应缺少 body");
+            if (action === "UpgradeRequired" || /更新 App|UpgradeRequired/i.test(String(msg))) {
+              throw new Error("API_UPGRADE_REQUIRED");
             }
-            return resp.body;
+            throw new Error(String(msg));
           });
-        } else {
-          // 普通 WebView 的跨域 fetch 可能被 CORS 拦截；不要发送浏览器禁止的 Host/UA 请求头。
-          var browserHeaders = {
-            "Accept": "application/json",
-            "Accept-Language": "zh-TW,zh;q=0.9"
-          };
-          request = fetch(url, { method: "GET", headers: browserHeaders }).then(function (resp) {
-            if (!resp.ok) throw new Error("API HTTP " + resp.status);
-            return resp.text();
-          }).catch(function (err) {
-            if (err && (err.name === "TypeError" || /fetch|network|cors/i.test(err.message || ""))) {
-              throw new Error("浏览器跨域请求失败；请在支持 fm.req 的蜂蜜影视/FongMi WebHome 环境中打开，或检查 App 网络代理。");
+        }
+
+        return ensureDevice().then(function (creds) {
+          return doOnce(creds).catch(function (err) {
+            if (err && (err.action === "DeviceExpired" || err.action === "InvalidSignature" || /DeviceExpired|InvalidSignature/i.test(err.message || ""))) {
+              saveDeviceCreds(null);
+              return registerDevice().then(function (c2) { return doOnce(c2); });
             }
             throw err;
           });
-        }
-
-        return request.then(function (body) {
-          var txt;
-          if (typeof body === "string") {
-            txt = body.trim();
-          } else {
-            try { txt = JSON.stringify(body); }
-            catch (e) { txt = ""; }
-          }
-          if (!txt) throw new Error("API 空响应");
-          var j;
-          try { j = JSON.parse(txt); }
-          catch (e) { throw new Error("API 返回非 JSON：" + txt.slice(0, 160)); }
-          if (j && (j.success === 1 || j.success === true)) return j.data || {};
-          var action = (j && j.action) || "";
-          var msg = (j && (j.message || j.error)) || "接口返回异常";
-          if (action === "UpgradeRequired" || /更新 App|UpgradeRequired/i.test(String(msg))) {
-            throw new Error("API_UPGRADE_REQUIRED");
-          }
-          throw new Error(String(msg));
         }).catch(function (err) {
           log("apiRequest failed", path, err && err.message ? err.message : err);
           throw err;
