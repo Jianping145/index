@@ -932,8 +932,22 @@
   <script>
     (function () {
       "use strict";
-      var SITE_BASE = "https://javdb580.com";
+      // 当前主站域名；备用域名用于用户切换网络/手动切换时快速调整。
+      var SITE_BASE = "https://javdb581.com";
+      var SITE_BASE_CANDIDATES = [
+        "https://javdb581.com",
+        "https://javdb582.com",
+        "https://javdb586.com",
+        "https://javdb585.com",
+        "https://javdb.com"
+      ];
+      // 官方 App API 自 2026-12 起强制新版签名，旧 jdsignature 会返回 UpgradeRequired。
+      // 列表优先走 API，失败自动回退官网 HTML 抓取。
       var API_HOST = "https://jdforrepam.com";
+      var API_HOST_CANDIDATES = [
+        "https://jdforrepam.com",
+        "https://apidd.spthgb.com"
+      ];
       var CONFIG = {
         pageSize: 24,
         apiMiddle: "lpw6vgqzsp",
@@ -1085,8 +1099,7 @@
           "jdsignature": apiSignature(),
           "User-Agent": CONFIG.apiUA,
           "Accept": "application/json",
-          "Accept-Language": "zh-TW,zh;q=0.9",
-          "Host": "jdforrepam.com"
+          "Accept-Language": "zh-TW,zh;q=0.9"
         };
       }
 
@@ -1103,28 +1116,70 @@
         }
         if (qs.length) url += (url.indexOf("?") >= 0 ? "&" : "?") + qs.join("&");
         log("apiRequest", url);
-        var headers = buildApiHeaders();
+
         var fm = sdk();
-        var p;
-        if (fm && fm.req) {
-          p = fm.req(url, { headers: headers, timeout: 15000 }).then(function (resp) {
-            if (!resp || !resp.ok) throw new Error("API HTTP " + (resp ? resp.status : "no response"));
+        var request;
+        if (fm && typeof fm.req === "function") {
+          // fm.req 的 timeout 单位是秒；旧版写成 15000，会造成请求超时设置异常。
+          request = fm.req(url, {
+            method: "GET",
+            headers: buildApiHeaders(),
+            responseType: "text",
+            timeout: 15
+          }).then(function (resp) {
+            if (!resp) throw new Error("API 无响应（fm.req 返回空值）");
+            if (resp.ok === false) {
+              throw new Error("API 请求失败 HTTP " + (resp.status || "未知") +
+                (resp.error ? "：" + resp.error : ""));
+            }
+            var status = Number(resp.status || 0);
+            if (status && (status < 200 || status >= 300)) {
+              throw new Error("API HTTP " + status);
+            }
+            if (resp.body === undefined || resp.body === null) {
+              throw new Error("API 响应缺少 body");
+            }
             return resp.body;
           });
         } else {
-          p = fetch(url, { headers: headers }).then(function (resp) {
+          // 普通 WebView 的跨域 fetch 可能被 CORS 拦截；不要发送浏览器禁止的 Host/UA 请求头。
+          var browserHeaders = {
+            "Accept": "application/json",
+            "Accept-Language": "zh-TW,zh;q=0.9"
+          };
+          request = fetch(url, { method: "GET", headers: browserHeaders }).then(function (resp) {
             if (!resp.ok) throw new Error("API HTTP " + resp.status);
             return resp.text();
+          }).catch(function (err) {
+            if (err && (err.name === "TypeError" || /fetch|network|cors/i.test(err.message || ""))) {
+              throw new Error("浏览器跨域请求失败；请在支持 fm.req 的蜂蜜影视/FongMi WebHome 环境中打开，或检查 App 网络代理。");
+            }
+            throw err;
           });
         }
-        return p.then(function (body) {
-          var txt = String(body || "").trim();
+
+        return request.then(function (body) {
+          var txt;
+          if (typeof body === "string") {
+            txt = body.trim();
+          } else {
+            try { txt = JSON.stringify(body); }
+            catch (e) { txt = ""; }
+          }
           if (!txt) throw new Error("API 空响应");
           var j;
-          try { j = JSON.parse(txt); } catch (e) { throw new Error("API 非 JSON: " + txt.slice(0, 120)); }
-          if (j && j.success === 1) return j.data || {};
-          var msg = (j && j.message) || "接口异常";
-          throw new Error(msg);
+          try { j = JSON.parse(txt); }
+          catch (e) { throw new Error("API 返回非 JSON：" + txt.slice(0, 160)); }
+          if (j && (j.success === 1 || j.success === true)) return j.data || {};
+          var action = (j && j.action) || "";
+          var msg = (j && (j.message || j.error)) || "接口返回异常";
+          if (action === "UpgradeRequired" || /更新 App|UpgradeRequired/i.test(String(msg))) {
+            throw new Error("API_UPGRADE_REQUIRED");
+          }
+          throw new Error(String(msg));
+        }).catch(function (err) {
+          log("apiRequest failed", path, err && err.message ? err.message : err);
+          throw err;
         });
       }
 
@@ -1391,9 +1446,120 @@
         });
       }
 
-      function fetchVideoList(catId, filterId, page, query) {
+
+      function mapHtmlMovieItem(box, a) {
+        var href = (a && a.getAttribute("href")) || "";
+        var vid = extractVidFromUrl(href) || "";
+        if (!vid) return null;
+        var titleEl = box.querySelector(".video-title, .title");
+        var titleRaw = titleEl ? cleanText(titleEl.textContent) : cleanText((a && a.getAttribute("title")) || "");
+        var number = "";
+        var strong = titleEl && titleEl.querySelector("strong");
+        if (strong) number = cleanText(strong.textContent);
+        if (!number) {
+          var m = titleRaw.match(/([A-Za-z0-9]+-\d+[A-Za-z]?)/);
+          if (m) number = m[1];
+        }
+        var img = box.querySelector("img");
+        var cover = "";
+        if (img) cover = normalizeCover(img.getAttribute("src") || img.getAttribute("data-src") || "", vid);
+        var score = "";
+        var scoreEl = box.querySelector(".score .value, .score");
+        if (scoreEl) {
+          var sm = cleanText(scoreEl.textContent).match(/(\d+(?:\.\d+)?)\s*分/);
+          if (sm) score = sm[1];
+        }
+        var date = "";
+        var metaEl = box.querySelector(".meta, .date, time");
+        if (metaEl) date = cleanText(metaEl.textContent).slice(0, 16);
+        var hasMagnet = !!(box.querySelector(".tag.is-success, .tag") && /磁鏈|磁链|magnet/i.test(box.textContent || ""));
+        return {
+          vid: vid,
+          number: number,
+          title: number ? (number + " " + titleRaw.replace(number, "").trim()) : titleRaw,
+          cover: cover,
+          score: score,
+          date: date,
+          hasMagnet: hasMagnet,
+          hasSubtitle: /字幕|中字/.test(box.textContent || ""),
+          magnetsCount: hasMagnet ? 1 : 0
+        };
+      }
+
+      function parseMovieListHtml(html) {
+        var doc = parseHtml(html);
+        if (!doc) return [];
+        var items = doc.querySelectorAll(".movie-list .item, .movie-list .box, .item .box");
+        if (!items || !items.length) items = doc.querySelectorAll("a.box[href*='/v/']");
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var box = items[i];
+          var a = box.matches && box.matches("a[href*='/v/']") ? box : box.querySelector("a[href*='/v/']");
+          if (!a) continue;
+          var movie = mapHtmlMovieItem(box, a);
+          if (!movie || !movie.vid || seen[movie.vid]) continue;
+          seen[movie.vid] = 1;
+          out.push(movie);
+        }
+        return out;
+      }
+
+      function buildSiteListUrl(catId, filterId, page, query) {
+        var p = page || 1;
+        var f = "";
+        if (filterId === "playable") f = "playable";
+        else if (filterId === "download") f = "download";
+        else if (filterId === "subtitle") f = "single";
         if (query) {
-          return apiRequest("/api/v2/search", {
+          var u = SITE_BASE + "/search?q=" + encodeURIComponent(query) + "&f=" + (f || "all");
+          if (p > 1) u += "&page=" + p;
+          return u;
+        }
+        var pathMap = {
+          hot: "/",
+          censored: "/censored",
+          uncensored: "/uncensored",
+          western: "/western",
+          fc2: "/fc2",
+          anime: "/animation"
+        };
+        var path = pathMap[catId] || "/";
+        var u = SITE_BASE + path;
+        var qs = [];
+        if (f) qs.push("f=" + encodeURIComponent(f));
+        if (p > 1) qs.push("page=" + p);
+        if (qs.length) u += (u.indexOf("?") >= 0 ? "&" : "?") + qs.join("&");
+        return u;
+      }
+
+      function fetchVideoListFromSite(catId, filterId, page, query) {
+        var url = buildSiteListUrl(catId, filterId, page, query);
+        log("site list fallback", url);
+        return fetchWithCache(url).then(function (html) {
+          if (isCloudflareChallenge(html)) throw new Error("CLOUDFLARE_CHALLENGE");
+          var list = parseMovieListHtml(html);
+          if (!list.length) {
+            // try next domain candidate once
+            for (var i = 0; i < SITE_BASE_CANDIDATES.length; i++) {
+              if (SITE_BASE_CANDIDATES[i] === SITE_BASE) continue;
+              SITE_BASE = SITE_BASE_CANDIDATES[i];
+              log("switch SITE_BASE to", SITE_BASE);
+              break;
+            }
+            return fetchWithCache(buildSiteListUrl(catId, filterId, page, query)).then(function (html2) {
+              if (isCloudflareChallenge(html2)) throw new Error("CLOUDFLARE_CHALLENGE");
+              return parseMovieListHtml(html2);
+            });
+          }
+          return list;
+        });
+      }
+
+      function fetchVideoList(catId, filterId, page, query) {
+        var viaApi = null;
+        if (query) {
+          viaApi = apiRequest("/api/v2/search", {
             q: query,
             page: page || 1,
             type: "movie",
@@ -1404,48 +1570,56 @@
             var list = (data && data.movies) || [];
             return list.map(mapApiMovie);
           });
+        } else {
+          var typeMap = {
+            "hot": null,
+            "censored": "0",
+            "uncensored": "1",
+            "western": "2",
+            "fc2": "3",
+            "anime": "4"
+          };
+          var filterMap = {
+            "": "all",
+            "playable": "can_play",
+            "download": "magnets",
+            "subtitle": "subtitle"
+          };
+          var avail = filterMap[filterId] || "all";
+
+          if (!catId || catId === "hot") {
+            viaApi = apiRequest("/api/v1/movies/recommend", {
+              page: page || 1,
+              limit: CONFIG.pageSize
+            }).then(function (data) {
+              var list = (data && data.movies) || data || [];
+              if (!Array.isArray(list) && data && data.list) list = data.list;
+              if (!Array.isArray(list)) list = [];
+              return list.map(mapApiMovie);
+            });
+          } else {
+            var params = {
+              page: page || 1,
+              limit: CONFIG.pageSize,
+              type: typeMap[catId] != null ? typeMap[catId] : "all",
+              filter_by: avail,
+              sort_by: avail === "all" ? "release" : "update"
+            };
+            viaApi = apiRequest("/api/v1/movies/latest", params).then(function (data) {
+              var list = (data && data.movies) || data || [];
+              if (!Array.isArray(list) && data && data.list) list = data.list;
+              if (!Array.isArray(list)) list = [];
+              return list.map(mapApiMovie);
+            });
+          }
         }
-
-        var typeMap = {
-          "hot": null,
-          "censored": "0",
-          "uncensored": "1",
-          "western": "2",
-          "fc2": "3",
-          "anime": "4"
-        };
-        var filterMap = {
-          "": "all",
-          "playable": "can_play",
-          "download": "magnets",
-          "subtitle": "subtitle"
-        };
-        var avail = filterMap[filterId] || "all";
-
-        if (!catId || catId === "hot") {
-          return apiRequest("/api/v1/movies/recommend", {
-            page: page || 1,
-            limit: CONFIG.pageSize
-          }).then(function (data) {
-            var list = (data && data.movies) || data || [];
-            if (!Array.isArray(list) && data && data.list) list = data.list;
-            if (!Array.isArray(list)) list = [];
-            return list.map(mapApiMovie);
-          });
-        }
-
-        var params = {
-          page: page || 1,
-          limit: CONFIG.pageSize,
-          type: typeMap[catId] != null ? typeMap[catId] : "all",
-          filter_by: avail,
-          sort_by: avail === "all" ? "release" : "update"
-        };
-        return apiRequest("/api/v1/movies/latest", params).then(function (data) {
-          var list = (data && data.movies) || data || [];
-          if (!Array.isArray(list) && data && data.list) list = data.list;
-          if (!Array.isArray(list)) list = [];
-          return list.map(mapApiMovie);
+        return viaApi.then(function (list) {
+          if (list && list.length) return list;
+          log("API empty list, fallback site HTML");
+          return fetchVideoListFromSite(catId, filterId, page, query);
+        }).catch(function (err) {
+          log("API list failed, fallback site HTML", err && err.message);
+          return fetchVideoListFromSite(catId, filterId, page, query);
         });
       }
 
@@ -1607,7 +1781,7 @@
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
             "Referer": referer || (url.split("/").slice(0, 3).join("/") + "/")
           },
-          timeout: 15000
+          timeout: 15
         };
         var fm = sdk();
         if (fm && fm.req) {
@@ -2313,12 +2487,13 @@ function proxyImage(url) {
         }).catch(function (err) {
           state.isLoading = false;
           log("loadActorsListData error", err);
-          var msg = "网络错误，请检查连接";
+          var detail = err && err.message ? String(err.message) : "未知错误";
+          var msg = "加载失败：" + detail;
           if (err && err.message === "CLOUDFLARE_CHALLENGE") {
             msg = "检测到 Cloudflare 验证，请点击右上角 🔑 设置 Cookie 后重试";
             statusBar.textContent = "需要 Cookie（Cloudflare 拦截）";
           } else {
-            statusBar.textContent = "加载失败，请重试";
+            statusBar.textContent = "加载失败，请检查网络或接口";
           }
           var grid = document.getElementById("videoGrid");
           grid.replaceChildren();
@@ -2451,7 +2626,8 @@ function proxyImage(url) {
         }).catch(function (err) {
           state.isLoading = false;
           log("loadVideoList error", err);
-          var msg = "网络错误，请检查连接";
+          var detail = err && err.message ? String(err.message) : "未知错误";
+          var msg = "加载失败：" + detail;
           if (err && err.message === "CLOUDFLARE_CHALLENGE") {
             msg = "检测到 Cloudflare 验证，请点击右上角 🔑 设置 Cookie 后重试";
             statusBar.textContent = "需要 Cookie（Cloudflare 拦截）";
